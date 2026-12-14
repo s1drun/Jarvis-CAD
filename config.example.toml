@@ -1,0 +1,64 @@
+# Copy to config.toml and edit.
+home_city = "Tallinn"
+units = "metric"            # metric | imperial
+wake_threshold = 0.5        # higher = harder to trigger
+mic_gain = 1.0              # boost a quiet microphone (1 = none, up to 20)
+audio_mode = "headset"      # headset | speakers
+stt_device = "cuda"         # cuda | cpu (use cpu if games stutter)
+stt_model = "small.en"       # the Whisper speech model ("large-v3-turbo" on the graphics card hears far better)
+tts_voice = "bm_daniel"     # the Kokoro voice (British voices: bm_daniel, bm_george, bm_lewis, bm_fable ...)
+# tts_device = "cpu"        # where the voice runs: cpu | cuda (cuda needs a CUDA build of PyTorch; file only)
+# stt_device_local = ""     # the speech model's device while the local model runs ("" = same as stt_device)
+# stt_model_local = ""      # the speech model while the local model runs ("" = same as stt_model)
+model_default = "claude-haiku-5-5"
+model_smart = "claude-sonnet-5-5"
+duck_ratio = 0.3
+brain_mode = "api"          # api (Claude) | local (Ollama on this PC)
+local_model = "qwen3:14b"   # any model from `ollama list`
+# local_vision_model = "qwen2.5vl:7b"        # the Ollama model that looks at the screen and sent pictures in local mode;
+#                                            # not used when local_engine is "llama" and llama_mmproj is set (llama-server then looks itself)
+# ollama_url = "http://127.0.0.1:11434"      # where Ollama answers (on this PC)
+
+# The Jarvis page and window.
+# web_port = 8765             # the port the page runs on (this PC only; phones reach it through Tailscale)
+# open_window = true          # show the Jarvis window when he starts; false = tray icon only
+
+# Games and reminders.
+# game_mode = true            # a game starts: Jarvis moves to Claude and frees the graphics card, and back when it closes
+# game_processes = []         # extra program names that count as games, e.g. ["Cyberpunk2077.exe"]
+# phone_reminders = "away"    # timers and reminders also pushed to your phone: away (PC idle, paused or muted) | always | off
+# morning_briefing = true     # said by itself the first time you sit down at the PC in the morning; false = only when asked
+# auto_memory = true          # Jarvis saves lasting facts from a chat by himself (shown with Undo); false = only what you ask him to remember
+
+# Where Jarvis keeps his logs, projects, history and sign-in tokens (default: Jarvis in %LOCALAPPDATA%).
+# data_dir = 'C:\Users\you\AppData\Local\Jarvis'
+
+# Who may use Jarvis from other devices through Tailscale: "owner" = only devices logged in to this PC's
+# Tailscale account; "tailnet" = any device on your tailnet (the old way). Set here only, not on the page.
+phone_access = "owner"      # owner | tailnet
+
+# Local mode on llama.cpp instead of Ollama: Jarvis starts llama-server on "go local", stops it on "back to Claude",
+# after 10 minutes unused and when he quits (never one you started yourself). Remove the leading # to use it.
+# llama_args: your .bat file's model and options, WITHOUT --host and --port (Jarvis adds those).
+# local_engine = "llama"                  # ollama | llama
+# llama_server = 'C:\llama\llama-server.exe'   # single quotes keep the backslashes
+# llama_args = '-m C:\path\to\Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf --load-mode mmap --lazy-mode on --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --parallel 1 -c 32768'
+#   (use -m with the model file, not -hf: -hf checks Hugging Face at every start and may download the model again)
+# llama_url = "http://127.0.0.1:8081"            # where llama-server answers (on this PC)
+# llama_mmproj = 'C:\llama\mmproj-BF16.gguf'    # Qwen4's vision projector: llama-server then answers screen questions itself
+# (with llama, local_model is only a label, e.g. "unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL")
+
+# Bus advice for "what's my next lesson?" and the morning briefing (Tartu city buses). Remove the leading # to use it.
+# Stop names as in the timetable, any case or accents; leave bus_from or bus_to out and there is no bus advice.
+# bus_from = "Your stop"
+# bus_to = "Destination stop"
+# bus_places = ["Kampus"]  # words in an event's place where your bus goes; empty = advice for every event
+# walk_minutes = 5             # home to bus_from, 0 to 60
+# arrive_early_minutes = 5     # be there this long before a lesson starts, 0 to 60
+
+# 3D printing gaps for SolidWorks mechanisms (Jarvis says them in every plan). Remove the leading # to change one.
+# cad_print_gap_mm = 0.3       # added to a moving fit's hole diameter (shafts that turn, sliding parts)
+# cad_gear_backlash_mm = 0.3   # total play between gear teeth
+# cad_press_fit_mm = 0.1       # added to a press-fit hole's diameter (bearings, pins that must hold)
+# cad_nozzle_mm = 0.4          # your nozzle: the smallest gear module is 2.5 x this
+# cad_default_module = 1.5     # gear tooth size unless you say another

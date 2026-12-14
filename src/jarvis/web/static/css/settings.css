@@ -1,0 +1,138 @@
+/* The Settings view's own rules: every selector names #view-settings or .dlg-settings. */
+
+/* ---------- layout: a sticky section nav beside cards of up to 640 px ---------- */
+#view-settings .set-layout {
+  display: grid; grid-template-columns: 212px minmax(0, 640px); gap: var(--space-6); justify-content: center;
+}
+#view-settings .set-nav { position: sticky; top: 0; align-self: start; min-width: 0; }
+#view-settings .set-tabs { display: flex; flex-direction: column; gap: var(--space-1); }
+#view-settings .set-nav a {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-3); white-space: nowrap;
+  border-radius: var(--radius-s); color: var(--text-2); text-decoration: none; font-weight: 600; font-size: var(--fs-14);
+}
+#view-settings .set-nav a:hover { background: var(--bg-3); color: var(--text); }
+#view-settings .set-nav a[aria-current="true"] { color: var(--accent-2); background: var(--accent-wash); }
+#view-settings .set-nav .changed-dot { margin-left: auto; }
+#view-settings .changed-dot {
+  width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow);
+}
+#view-settings .changed-dot[hidden] { display: none; }
+
+/* ---------- cards and rows ---------- */
+#view-settings .set-cards { display: flex; flex-direction: column; gap: var(--space-4); padding-bottom: var(--space-5); min-width: 0; }
+#view-settings .set-card { scroll-margin-top: var(--space-4); transition: border-color var(--t-med), box-shadow var(--t-med); }
+#view-settings .set-card .card-head { padding-bottom: var(--space-2); }
+#view-settings .set-card h2:focus { outline: none; }
+#view-settings .set-card h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-s); }
+#view-settings .set-card.arrived { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-wash); }
+#view-settings .set-body { padding: 0 var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+#view-settings .set-row {
+  position: relative; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-2) var(--space-4);
+  align-items: start; padding-top: var(--space-4); border-top: 1px solid var(--line);
+}
+#view-settings .set-row:first-child { border-top: 0; padding-top: var(--space-1); }
+#view-settings .set-row > .label { padding-top: var(--space-2); flex-wrap: wrap; }
+#view-settings .set-row .ctrl { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+#view-settings .set-row .ctrl > .seg { align-self: flex-start; }
+#view-settings .set-row .tag[hidden] { display: none; }
+/* an unsaved row: a cyan edge on the card's inner left side and the "Changed" tag */
+#view-settings .set-row.is-changed::before {
+  content: ""; position: absolute; left: calc(var(--space-4) * -1); top: var(--space-3); bottom: calc(var(--space-2) * -1);
+  width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow);
+}
+#view-settings .set-row:first-child.is-changed::before { top: 0; }
+#view-settings .set-row.is-changed > .label { color: var(--text); }
+#view-settings .set-row.is-changed .select,
+#view-settings .set-row.is-changed .input { border-color: var(--accent-line); }
+#view-settings .inline { display: flex; gap: var(--space-2); align-items: center; }
+#view-settings .inline .select, #view-settings .inline .input { flex: 1; min-width: 0; }
+#view-settings .inline .btn { flex: none; }
+#view-settings .range-ends { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--fs-12); color: var(--text-3); }
+#view-settings .range-val {
+  min-width: 3.2em; text-align: right; font-weight: 700; color: var(--accent-2); font-variant-numeric: tabular-nums;
+}
+#view-settings .hint code { font-size: var(--fs-13); color: var(--text-2); }
+#view-settings .push-label { gap: var(--space-3); cursor: pointer; font-weight: 600; }
+#view-settings .push-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+#view-settings #push-note:empty { display: none; }
+#view-settings #push-note { font-size: var(--fs-13); color: var(--text-2); }
+
+/* ---------- usage and about ---------- */
+#view-settings .usage { display: flex; flex-direction: column; gap: var(--space-3); }
+#view-settings .usage-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+#view-settings .usage-lines li {
+  display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0;
+  border-top: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+#view-settings .usage-lines li:first-child { border-top: 0; padding-top: 0; }
+#view-settings .usage-lines li span:first-child { color: var(--text-2); white-space: nowrap; flex: none; }
+#view-settings .usage-lines li span:last-child:not(:first-child) { font-weight: 600; text-align: right; }
+#view-settings .local-free {
+  display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m); border: 1px solid var(--amber-line); background: var(--amber-wash); color: var(--amber);
+  font-size: var(--fs-14);
+}
+
+/* ---------- the save bar, pinned under the cards ---------- */
+#view-settings .save-bar {
+  flex: none; position: relative; z-index: 5; padding: var(--space-3) var(--space-5);
+  background: rgba(8, 16, 24, .94); border-top: 1px solid var(--line);
+}
+#view-settings .save-in {
+  max-width: 872px; margin: 0 auto; width: 100%; display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+#view-settings .save-in .form-error { flex: 1 0 100%; }
+#view-settings .save-state {
+  margin-right: auto; display: flex; align-items: center; gap: var(--space-2); color: var(--text-3);
+  font-size: var(--fs-14); min-width: 0; flex: 1 1 0;
+}
+#view-settings .save-state .ic { color: var(--ok); flex: none; }
+#view-settings .ss-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-settings .save-bar.dirty {
+  border-top-color: var(--accent-line);
+  background: linear-gradient(0deg, var(--accent-wash), var(--accent-wash)), rgba(8, 16, 24, .96);
+}
+#view-settings .save-bar.dirty .save-state { color: var(--accent-2); }
+#view-settings .save-bar.dirty .save-state b { color: var(--text); font-weight: 600; }
+#view-settings .save-in .btn { flex: none; }
+#view-settings .save-in .btn[hidden] { display: none; }
+
+/* ---------- narrow window: the section nav becomes a sticky row of tabs ---------- */
+@media (max-width: 1039px) {
+  #view-settings .set-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  #view-settings .set-nav {
+    top: calc(var(--space-5) * -1); z-index: 4; background: var(--bg);
+    margin: calc(var(--space-5) * -1) calc(var(--space-5) * -1) 0; border-bottom: 1px solid var(--line);
+  }
+  #view-settings .set-tabs {
+    flex-direction: row; overflow-x: auto; padding: var(--space-2) var(--space-5); scrollbar-width: none;
+  }
+  #view-settings .set-nav a { flex: none; }
+}
+
+/* ---------- the phone ---------- */
+@media (max-width: 719px) {
+  #view-settings .set-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  #view-settings .set-row > .label { padding-top: 0; }
+  /* section tabs: 44 px tall, and a fade at the right edge says the row scrolls */
+  #view-settings .set-nav { top: calc(var(--space-4) * -1); margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) 0; }
+  #view-settings .set-tabs {
+    padding: var(--space-1) var(--space-6) var(--space-1) var(--space-4);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--space-6) - var(--space-2)), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - var(--space-6) - var(--space-2)), transparent);
+  }
+  #view-settings .set-nav a { min-height: 44px; }
+  #view-settings .ph-hide-inline { display: none; }
+  #view-settings .save-bar { padding: var(--space-2) var(--space-4); }
+  #view-settings .save-state { font-size: var(--fs-13); }
+  /* the save bar gives only the count: the list part is hidden (spec 5.4; its title still holds the whole text) */
+  #view-settings .ss-list, #view-settings .ss-sep { display: none; }
+  /* a long usage label wraps instead of pushing the figure off the card */
+  #view-settings .usage-lines li span:first-child { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (pointer: coarse) {
+  #view-settings .set-nav a, #view-settings .push-label { min-height: 44px; }
+  #view-settings .input, #view-settings .select, #view-settings input[type=range] { min-height: 44px; }
+}

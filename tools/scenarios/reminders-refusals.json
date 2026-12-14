@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {"size": [1100, 760]},
+    {"goto": "/#/reminders"},
+    {"waitFor": "#view-reminders .tcard"},
+    {"eval": "(() => { const i = document.querySelector('#rem-minutes'); i.value = '0'; i.dispatchEvent(new Event('input', {bubbles: true})); })()"},
+    {"expect_fail": "/api/reminders/timer", "status": 400},
+    {"click": "#view-reminders .rem-form:not([hidden]) button[type=submit]"},
+    {"waitFor": "#view-reminders .rem-form:not([hidden]) .form-error:not(:empty)"},
+    {"assert": "document.querySelector('#view-reminders .rem-form:not([hidden]) .form-error').textContent === 'A timer can run from 1 minute to 24 hours.'", "text": "the server's sentence for a bad length"},
+    {"click": "#view-reminders .seg button:nth-child(2)"},
+    {"assert": "document.querySelector('#rem-text') && document.querySelector('#rem-text').offsetParent !== null && document.querySelector('#rem-minutes').offsetParent === null", "text": "the Reminder form shows"},
+    {"expect_fail": "/api/reminders/reminder", "status": 400},
+    {"click": "#view-reminders .rem-form:not([hidden]) button[type=submit]"},
+    {"waitFor": "#view-reminders .rem-form:not([hidden]) .form-error:not(:empty)"},
+    {"assert": "document.querySelector('#view-reminders .rem-form:not([hidden]) .form-error').textContent === 'Write what the reminder is for.'", "text": "an empty text is refused"},
+    {"type": "#rem-text", "text": "Water the plants"},
+    {"eval": "(() => { const d = new Date(Date.now() - 86400000); const p = (n) => String(n).padStart(2, '0'); const i = document.querySelector('#rem-date'); i.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); i.dispatchEvent(new Event('input', {bubbles: true})); })()"},
+    {"type": "#rem-time", "text": "9:00"},
+    {"assert": "document.querySelector('#view-reminders .rem-when').textContent.includes('already past')", "text": "the line says the time has passed"},
+    {"expect_fail": "/api/reminders/reminder", "status": 400},
+    {"click": "#view-reminders .rem-form:not([hidden]) button[type=submit]"},
+    {"waitFor": "#view-reminders .rem-form:not([hidden]) .form-error:not(:empty)"},
+    {"assert": "document.querySelector('#view-reminders .rem-form:not([hidden]) .form-error').textContent === 'Pick a time in the future.'", "text": "a time in the past is refused"}
+  ]
+}

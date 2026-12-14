@@ -1,0 +1,13 @@
+.venv/
+.env
+logs/
+__pycache__/
+*.egg-info
+.cache/
+.superpowers/
+.pytest_cache/
+
+encrypted.data
+.worktrees/
+config.toml
+tools/shots/

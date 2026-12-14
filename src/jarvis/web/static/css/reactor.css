@@ -1,0 +1,196 @@
+/* ==========================================================================
+   The arc reactor: the big #reactor and the mini reactors, every state's look, and the #now frame with the
+   reactor card #now-card at every width (a panel at 1040 px and wider, a strip row at 720-1039 px, hidden on
+   the phone, where the phone header's mini reactor takes its place). #now-body inside it belongs to the Chat view.
+   Every part of a reactor strokes or fills with var(--rx), so local mode and offline change one variable.
+   ========================================================================== */
+
+/* ---------- the Chat view's frame: the conversation beside the Now panel ---------- */
+#view-chat {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--now-w); grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas: "head now" "banners now" "main now";
+}
+#view-chat > .view-head { grid-area: head; }
+#view-chat > .banners { grid-area: banners; min-width: 0; }
+#view-chat > .view-body { grid-area: main; min-height: 0; min-width: 0; }
+#now {
+  grid-area: now; min-height: 0; min-width: 0; overflow: auto; background: var(--bg-1); border-left: 1px solid var(--line);
+  padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3);
+}
+
+/* ---------- the reactor card ---------- */
+#now-card {
+  position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
+  padding: var(--space-5) var(--space-4) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-l);
+  background: radial-gradient(120% 70% at 50% 34%, rgba(79, 216, 255, .07), transparent 62%), var(--bg-2);
+}
+body.local #now-card { background: radial-gradient(120% 70% at 50% 34%, rgba(255, 179, 92, .08), transparent 62%), var(--bg-2); }
+body.phase-offline #now-card { background: var(--bg-2); }
+/* the HUD brackets: concentric with the card's 14 px corner, an even 6 px outside it */
+.hud::before, .hud::after {
+  content: ""; position: absolute; width: 22px; height: 22px; pointer-events: none; border: 0 solid var(--rx);
+  opacity: .6; transition: border-color .4s;
+}
+.hud::before { top: -6px; left: -6px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 19px; }
+.hud::after { bottom: -6px; right: -6px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 19px; }
+.now-top {
+  position: absolute; top: var(--space-3); left: var(--space-4); right: var(--space-4); display: flex; align-items: center;
+  justify-content: space-between; pointer-events: none;
+}
+.clock { font-size: var(--fs-13); color: var(--text-2); font-weight: 600; }
+.reactor-wrap { position: relative; width: var(--rx-size); height: var(--rx-size); display: grid; place-items: center; flex: none; }
+.reactor-wrap::before {
+  content: ""; position: absolute; inset: -10%; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--rx) 22%, transparent) 0%, transparent 62%);
+  opacity: calc(.55 + var(--level, 0) * .6); transition: opacity 70ms linear;
+}
+#reactor { width: 100%; height: 100%; overflow: visible; position: relative; }
+.status { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); text-align: center; min-width: 0; }
+#status { font: 600 var(--fs-20)/1.2 var(--font-display); letter-spacing: .01em; color: var(--text); }
+.status-sub {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-2); min-height: 24px;
+  font-size: var(--fs-13); color: var(--text-2);
+}
+.mode-chip {
+  display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-line); background: var(--accent-wash); color: var(--accent-2); font-size: var(--fs-12); font-weight: 700;
+  white-space: nowrap;
+}
+.mode-chip .ic { width: 14px; height: 14px; }
+body.local .mode-chip { border-color: var(--amber-line); background: var(--amber-wash); color: var(--amber); }
+.flag-chip {
+  display: none; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-pill);
+  border: 1px solid var(--danger-line); background: var(--danger-wash); color: var(--danger); font-size: var(--fs-12); font-weight: 700;
+  white-space: nowrap;
+}
+.flag-chip .ic { width: 14px; height: 14px; }
+body.muted .flag-muted, body.paused .flag-paused { display: inline-flex; }
+/* the flags say it: the sentence steps back while muted or paused */
+body.muted .status-sub .say, body.paused .status-sub .say { display: none; }
+.say:empty { display: none; }
+body.phase-offline .flag-chip { display: none; }
+
+/* ---------- the reactor's parts ---------- */
+.rx-halo { fill: none; stroke: var(--rx); stroke-width: 1.5; opacity: 0; transition: opacity .3s; }
+.rx-tick { stroke: var(--rx); opacity: .35; }
+.rx-tick.major { opacity: .7; }
+.rx-segs path { stroke: var(--rx); fill: none; stroke-width: 9; opacity: .88; transition: stroke .4s, opacity .4s; }
+.rx-orbit { fill: none; stroke: var(--rx); stroke-width: 1.2; stroke-dasharray: 1.6 5.2; opacity: .45; }
+.rx-comet { opacity: 0; transform-box: view-box; transform-origin: 0 0; filter: drop-shadow(0 0 4px var(--rx)) drop-shadow(0 0 2px #fff); }
+.rx-comet path { fill: none; stroke: var(--rx); stroke-width: 10; stroke-linecap: round; }
+.rx-comet circle { fill: #fff; }
+.rx-ring { fill: none; stroke: var(--rx); stroke-width: 1.6; opacity: .75; }
+.rx-ring2 { fill: none; stroke: var(--rx); stroke-width: .8; opacity: .4; }
+.rx-spokes path { fill: var(--rx); opacity: .55; }
+.rx-ping { fill: none; stroke: var(--rx); stroke-width: 1.5; opacity: 0; }
+.rx-core { transform-box: fill-box; transform-origin: center; transition: transform 70ms linear; animation: rx-breathe 4s ease-in-out infinite; }
+.rx-core-glow { fill: var(--rx); opacity: .28; filter: blur(6px); }
+.rx-core-ring { fill: none; stroke: var(--rx); stroke-width: 2; }
+.rx-core-fill { fill: url(#rx-grad); }
+.rx-mcore { fill: var(--rx); opacity: .95; }
+.rx-mhot { fill: #fff; opacity: .85; }
+#rx-grad stop:nth-child(1) { stop-color: #fff; }
+#rx-grad stop:nth-child(2) { stop-color: color-mix(in srgb, var(--rx) 60%, #fff); }
+#rx-grad stop:nth-child(3) { stop-color: var(--rx); stop-opacity: .25; }
+.rx-segs, .rx-orbit, .rx-ticks, .rx-ping { transform-box: fill-box; transform-origin: center; }
+.mini-rx .rx-segs path { stroke-width: 13; }
+.mini-rx .rx-halo { stroke-width: 6; }
+.mini-rx .rx-comet path { stroke-width: 14; }
+@keyframes rx-spin { to { transform: rotate(360deg); } }
+@keyframes rx-breathe { 0%, 100% { opacity: .78; } 50% { opacity: 1; } }
+@keyframes rx-ping { 0% { transform: scale(.9); opacity: .9; } 100% { transform: scale(2.9); opacity: 0; } }
+@keyframes rx-boot { 0%, 100% { opacity: .12; } 30% { opacity: 1; } }
+.rx-segs { animation: rx-spin 60s linear infinite; }
+
+/* listening: an outer ring */
+body.listening .rx-halo { opacity: .9; filter: drop-shadow(0 0 3px var(--rx)); }
+body.listening .rx-segs { animation-duration: 12s; }
+body.listening .rx-segs path { opacity: 1; }
+body.listening .rx-ping { animation: rx-ping 1.8s ease-out infinite; }
+body.listening .rx-ping.p2 { animation-delay: .9s; }
+/* thinking: a comet on the orbit, the brightest thing in the reactor */
+body.thinking .rx-segs { animation-duration: 2.4s; }
+body.thinking .rx-segs path { opacity: .3; }
+body.thinking .rx-ticks .rx-tick { opacity: .18; }
+body.thinking .rx-orbit { opacity: .15; }
+body.thinking .rx-comet { opacity: 1; animation: rx-spin 1.6s linear infinite; }
+body.thinking .rx-core { animation: rx-breathe .9s ease-in-out infinite; }
+/* speaking: brightness and size follow the voice level (fast, as before) */
+body.speaking .rx-core { animation: none; transform: scale(calc(1 + var(--level, 0) * .32)); }
+body.speaking .rx-core-glow { opacity: calc(.25 + var(--level, 0) * .6); }
+body.speaking .rx-segs path { opacity: calc(.5 + var(--level, 0) * .5); }
+body.speaking .rx-ticks .rx-tick { opacity: calc(.2 + var(--level, 0) * .75); }
+/* connecting: dim and still until Jarvis answers */
+body.phase-connecting #reactor, body.phase-connecting .mini-rx { opacity: .5; }
+body.phase-connecting .rx-segs path { stroke-dasharray: .1 16; stroke-linecap: round; }
+body.phase-connecting #reactor *, body.phase-connecting .mini-rx * { animation-play-state: paused !important; }
+/* offline: dotted grey, still */
+body.phase-offline .rx-segs path { stroke-dasharray: .1 16; stroke-linecap: round; }
+body.phase-offline .mini-rx .rx-segs path, body.phase-connecting .mini-rx .rx-segs path { stroke-dasharray: .1 22; }
+body.phase-offline #reactor, body.phase-offline .mini-rx { opacity: .7; }
+body.phase-offline .rx-core { opacity: .45; }
+body.phase-offline #reactor *, body.phase-offline .mini-rx * { animation-play-state: paused !important; }
+/* starting: the segments light one after another */
+body.phase-starting .rx-segs { animation: none; }
+body.phase-starting .rx-segs path { animation: rx-boot 1.8s ease-in-out infinite; }
+/* paused (a flag, not a state): dimmed and frozen */
+body.paused #reactor, body.paused .mini-rx { opacity: .55; }
+body.paused #reactor *, body.paused .mini-rx * { animation-play-state: paused !important; }
+
+/* ---------- widths ---------- */
+@media (max-height: 820px) and (min-width: 1040px) {
+  :root { --rx-size: 120px; }
+}
+@media (min-width: 1400px) and (min-height: 821px) {
+  :root { --now-w: 380px; --rx-size: 200px; }
+}
+/* 720-1039 px: the Now panel folds into the strip under the chat header */
+@media (max-width: 1039px) {
+  :root { --now-w: 0px; }
+  #view-chat {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas: "head" "now" "banners" "main";
+  }
+  #now {
+    flex-direction: row; align-items: center; gap: var(--space-3); padding: var(--space-2) 0 var(--space-2) var(--space-4);
+    border-left: 0; border-bottom: 1px solid var(--line); overflow: visible;
+  }
+  #now-card { flex-direction: row; padding: 0; background: none; border: 0; border-radius: 0; gap: var(--space-3); }
+  body.local #now-card, body.phase-offline #now-card { background: none; }
+  .hud::before, .hud::after { display: none; }
+  .now-top { display: none; }
+  .reactor-wrap { width: 48px; height: 48px; }
+  .reactor-wrap::before { inset: -14%; }
+  .status { align-items: flex-start; text-align: left; gap: 0; }
+  #status { font-size: var(--fs-15); white-space: nowrap; }
+  .status-sub { justify-content: flex-start; flex-wrap: nowrap; min-height: 0; }
+  .status-sub .say { display: none; }
+}
+@media (min-width: 720px) and (max-width: 1039px) and (max-height: 599px) {
+  #view-chat { grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "head" "banners" "main"; }
+  #now { display: none; }
+}
+/* the phone: no big reactor (the phone header's mini reactor shows the state); the strip shares the header's row */
+@media (max-width: 719px) {
+  #view-chat {
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "now head" "banners banners" "main main";
+  }
+  #now-card { display: none; }
+  #now { padding: var(--space-2) 0 var(--space-2) var(--space-4); min-height: 0; }
+  /* typing or searching: the strip steps aside, the conversation keeps the room */
+  body.kb #view-chat, body.searching #view-chat { grid-template-areas: "head head" "banners banners" "main main"; }
+  body.kb #now, body.searching #now { display: none; }
+}
+@media (max-width: 719px) and (max-height: 599px) {
+  #view-chat { grid-template-areas: "head head" "banners banners" "main main"; }
+  #now { display: none; }
+}
+
+/* ---------- reduced motion: every state is still readable as a still picture ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .rx-segs, .rx-orbit, .rx-core, .rx-ping, .rx-comet { animation: none !important; }
+  body.listening .rx-ping { opacity: .5; transform: scale(1.7); }
+  body.speaking .rx-core { transform: none; }
+  body.phase-starting .rx-segs path { animation: none !important; opacity: .5; }
+}

@@ -1,0 +1,161 @@
+[
+ {
+  "pattern": {
+   "id": "1:13_5505_1_3:0:01",
+   "desc": "13",
+   "routeId": "1:13_5505_1_3",
+   "routeDetails": {
+    "id": "1:13_5505_1_3",
+    "agency": null,
+    "shortName": "13",
+    "longName": "Puidu - Kasteheina",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2990:0",
+    "stopIndex": 11,
+    "stopCount": 28,
+    "scheduledArrival": "2026-12-08T09:23:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:23:00+02:00",
+    "realtimeArrival": "2026-12-08T09:23:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:23:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Puidu - Kasteheina",
+    "tripId": "1:13_Puidu - Kasteheina_B>A_dd47ea14778fb6605c1bff6f3d20136e|Talv_26_27-Mo-Th-dbc1a3729774a1558171052a7e5d8490-A-IB-0910-278f141",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ },
+ {
+  "pattern": {
+   "id": "1:6_5668_1_3:0:01",
+   "desc": "6",
+   "routeId": "1:6_5668_1_3",
+   "routeDetails": {
+    "id": "1:6_5668_1_3",
+    "agency": null,
+    "shortName": "6",
+    "longName": "Roheline park - Lõunakeskus",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2990:0",
+    "stopIndex": 8,
+    "stopCount": 22,
+    "scheduledArrival": "2026-12-08T09:07:30+02:00",
+    "scheduledDeparture": "2026-12-08T09:07:30+02:00",
+    "realtimeArrival": "2026-12-08T09:07:30+02:00",
+    "realtimeDeparture": "2026-12-08T09:07:30+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Roheline park - Lõunakeskus",
+    "tripId": "1:6_Roheline park - Lõunakeskus_B>A_1edaa5ebe1db2dc39db36244dce51390|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-A--0859-09d76ac",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2990:0",
+    "stopIndex": 8,
+    "stopCount": 22,
+    "scheduledArrival": "2026-12-08T09:27:30+02:00",
+    "scheduledDeparture": "2026-12-08T09:27:30+02:00",
+    "realtimeArrival": "2026-12-08T09:27:30+02:00",
+    "realtimeDeparture": "2026-12-08T09:27:30+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Roheline park - Lõunakeskus",
+    "tripId": "1:6_Roheline park - Lõunakeskus_B>A_1edaa5ebe1db2dc39db36244dce51390|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-A--0919-610760e",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ },
+ {
+  "pattern": {
+   "id": "1:7_7251_1_3:0:01",
+   "desc": "7",
+   "routeId": "1:7_7251_1_3",
+   "routeDetails": {
+    "id": "1:7_7251_1_3",
+    "agency": null,
+    "shortName": "7",
+    "longName": "Kõrveküla - Raeplats - Tõrvandi",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2990:0",
+    "stopIndex": 14,
+    "stopCount": 30,
+    "scheduledArrival": "2026-12-08T09:20:30+02:00",
+    "scheduledDeparture": "2026-12-08T09:20:30+02:00",
+    "realtimeArrival": "2026-12-08T09:20:30+02:00",
+    "realtimeDeparture": "2026-12-08T09:20:30+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Kõrveküla - Raeplats - Tõrvandi",
+    "tripId": "1:7_Kõrveküla - Raeplats - Tõrvandi_B1>A_9934a566ad8eb3cb3a2b935a901d1e20|Talv_26_27-Mo-Th-3f4ed538859451408434b050dbfda339-Variant_-_A-B--0900-16afc39",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ }
+]

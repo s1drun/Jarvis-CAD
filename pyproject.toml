@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis"
+dynamic = ["version"]
+description = "Hey Jarvis: a local voice assistant powered by Claude"
+requires-python = ">=3.12"
+dependencies = [
+  "anthropic",
+  "spotipy",
+  "httpx",
+  "python-dotenv",
+  "google-auth",
+  "google-auth-oauthlib",
+  "requests",
+]
+
+[project.optional-dependencies]
+voice = [
+  "numpy",
+  "sounddevice",
+  "soundfile",
+  "openwakeword",
+  "silero-vad",
+  "faster-whisper",
+  "kokoro",
+  "pystray",
+  "Pillow",
+  "fastapi",
+  "uvicorn",
+  "websockets",
+  "pywebview",
+  "pywebpush",
+  "py-vapid",
+  "cryptography",
+  "pywin32; sys_platform == 'win32'",
+]
+dev = ["pytest", "respx"]
+
+[project.scripts]
+jarvis = "jarvis.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "jarvis.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+jarvis = ["web/static/*", "web/static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs downloaded models", "real_tool_process: starts a real Python child process"]

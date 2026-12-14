@@ -1,0 +1,461 @@
+{
+ "steps": [
+  {
+   "size": [
+    1100,
+    760
+   ],
+   "mobile": false,
+   "scale": 1
+  },
+  {
+   "goto": "/#/notes"
+  },
+  {
+   "waitFor": "#view-notes .note-group",
+   "timeout": 8000
+  },
+  {
+   "assert": "document.querySelectorAll('#view-notes .note-group').length >= 3 && document.querySelector('#view-notes .note-group').dataset.group === ''",
+   "text": "the Desktop group comes first, then the projects"
+  },
+  {
+   "assert": "document.querySelector('#view-notes .note-group .group-head').getAttribute('aria-expanded') === 'true'",
+   "text": "the Desktop starts open"
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-notes .note-group')].some((g) => g.querySelector('.nt-none') && g.querySelector('.group-head').getAttribute('aria-expanded') === 'false')",
+   "text": "a group with no notes starts closed"
+  },
+  {
+   "assert": "document.querySelector('#view-notes .view-sub').textContent.includes(' notes in ')",
+   "text": "the summary counts notes and places"
+  },
+  {
+   "assert": "document.querySelector('[data-count-for=\"notes\"]').textContent.length > 0",
+   "text": "the rail shows the count"
+  },
+  {
+   "shot": "notes-desktop.png"
+  },
+  {
+   "click": "#view-notes .group-head[data-key=\"g:\"]"
+  },
+  {
+   "assert": "document.querySelector('#view-notes .group-head[data-key=\"g:\"]').getAttribute('aria-expanded') === 'false' && document.querySelector('#view-notes .group-body').hidden",
+   "text": "collapsing the Desktop hides its cards"
+  },
+  {
+   "click": "#view-notes .group-head[data-key=\"g:\"]"
+  },
+  {
+   "assert": "!document.querySelector('#view-notes .group-body').hidden",
+   "text": "opening it again shows them"
+  },
+  {
+   "type": "#view-notes input[type=search]",
+   "text": "õpingud"
+  },
+  {
+   "assert": "document.querySelectorAll('#view-notes .note-card').length === 1 && document.querySelector('#view-notes .nc-title').textContent.startsWith('Õpingud')",
+   "text": "the filter keeps the note with Estonian letters"
+  },
+  {
+   "eval": "(() => { const i = document.querySelector('#view-notes input[type=search]'); i.value = 'zzzz'; i.dispatchEvent(new Event('input')); })()"
+  },
+  {
+   "assert": "document.querySelector('#view-notes .nt-none').textContent === 'No notes match “zzzz”.'",
+   "text": "a filter with no match says so"
+  },
+  {
+   "eval": "(() => { const i = document.querySelector('#view-notes input[type=search]'); i.value = ''; i.dispatchEvent(new Event('input')); })()"
+  },
+  {
+   "click": "#view-notes .note-card[data-key=\"n::Shopping\"]"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] .note-text",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.querySelector('.dlg-notes .note-text').textContent === 'milk\\neggs\\nrye bread'",
+   "text": "the reader shows the text with its line breaks"
+  },
+  {
+   "assert": "document.querySelector('.dlg-notes .np-path').textContent.endsWith('Shopping.txt')",
+   "text": "the reader shows where the file is"
+  },
+  {
+   "assert": "document.querySelector('.dlg-notes .note-meta').textContent.startsWith('Edited ') && document.querySelector('.dlg-notes .note-meta').textContent.endsWith('3 lines')",
+   "text": "the reader shows the edit time and the line count"
+  },
+  {
+   "shot": "notes-open.png"
+  },
+  {
+   "click": ".dlg-notes .sheet-head button[aria-label=Close]"
+  },
+  {
+   "click": "#view-notes .view-actions .btn.primary"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] form",
+   "timeout": 3000
+  },
+  {
+   "type": "dialog.dlg-notes[open] input[name=name]",
+   "text": "Scratch"
+  },
+  {
+   "type": "dialog.dlg-notes[open] textarea[name=text]",
+   "text": "one"
+  },
+  {
+   "click": "dialog.dlg-notes[open] button[type=submit]"
+  },
+  {
+   "wait": 1000
+  },
+  {
+   "click": "#view-notes .note-card[data-key=\"n::Scratch\"]"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] .note-text",
+   "timeout": 5000
+  },
+  {
+   "type": "#nt-addline",
+   "text": "bananas"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "waitFor": ".dlg-notes .note-text",
+   "timeout": 3000
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.querySelector('.dlg-notes .note-text').textContent.endsWith('bananas')",
+   "text": "Enter adds the line and the note is read again"
+  },
+  {
+   "assert": "document.querySelector('#nt-addline').value === ''",
+   "text": "the field clears"
+  },
+  {
+   "fetch": "/demo/note?title=Scratch&line=oat%20milk%20(by%20voice)"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "assert": "document.querySelector('.dlg-notes .note-text').textContent.includes('oat milk (by voice)')",
+   "text": "a voice change refreshes the open reader"
+  },
+  {
+   "click": ".dlg-notes .sheet-head .icon-btn.danger"
+  },
+  {
+   "waitFor": "#dlg-confirm[open]",
+   "timeout": 3000
+  },
+  {
+   "assert": "document.getElementById('confirm-title').textContent === 'Delete Scratch?' && document.getElementById('confirm-text').textContent.includes('Recycle Bin')",
+   "text": "delete asks first and names the Recycle Bin"
+  },
+  {
+   "click": "#confirm-no"
+  },
+  {
+   "assert": "!!document.querySelector('dialog.dlg-notes[open]')",
+   "text": "Cancel keeps the reader open"
+  },
+  {
+   "click": ".dlg-notes .sheet-head .icon-btn.danger"
+  },
+  {
+   "waitFor": "#dlg-confirm[open]",
+   "timeout": 3000
+  },
+  {
+   "click": "#confirm-yes"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "!document.querySelector('dialog.dlg-notes[open]') && !document.querySelector('#view-notes .note-card[data-key=\"n::Scratch\"]')",
+   "text": "Delete closes the reader and the note leaves the list"
+  },
+  {
+   "assert": "document.getElementById('toasts').textContent.includes('Scratch is in the Recycle Bin.')",
+   "text": "the toast says the note is in the Recycle Bin"
+  },
+  {
+   "click": "#view-notes .view-actions .btn.primary"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] form",
+   "timeout": 3000
+  },
+  {
+   "type": "dialog.dlg-notes[open] input[name=name]",
+   "text": "Gift ideas"
+  },
+  {
+   "type": "dialog.dlg-notes[open] textarea[name=text]",
+   "text": "A second list"
+  },
+  {
+   "shot": "notes-new.png"
+  },
+  {
+   "click": "dialog.dlg-notes[open] button[type=submit]"
+  },
+  {
+   "wait": 1000
+  },
+  {
+   "assert": "!!document.querySelector('#view-notes .note-card[data-key=\"n::Gift ideas (2)\"]')",
+   "text": "a name that exists gets (2)"
+  },
+  {
+   "click": "#view-notes .note-card[data-key=\"n::Gift ideas (2)\"]"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] .note-text",
+   "timeout": 5000
+  },
+  {
+   "click": ".dlg-notes .sheet-head .icon-btn.danger"
+  },
+  {
+   "waitFor": "#dlg-confirm[open]",
+   "timeout": 3000
+  },
+  {
+   "click": "#confirm-yes"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "eval": "(() => { const i = document.querySelector('#view-notes input[type=search]'); i.value = '   '; i.dispatchEvent(new Event('input')); })()"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-notes .group-head')].every((b) => b.getAttribute('aria-expanded') === (b.querySelector('.count').textContent !== '0' || b.dataset.key === 'g:' ? 'true' : 'false'))",
+   "text": "a filter of only spaces leaves the groups as they were"
+  },
+  {
+   "eval": "(() => { const i = document.querySelector('#view-notes input[type=search]'); i.value = ''; i.dispatchEvent(new Event('input')); })()"
+  },
+  {
+   "click": "#view-notes .view-actions .btn.primary"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] form",
+   "timeout": 3000
+  },
+  {
+   "type": "dialog.dlg-notes[open] input[name=name]",
+   "text": "Ghost"
+  },
+  {
+   "type": "dialog.dlg-notes[open] textarea[name=text]",
+   "text": "gone soon"
+  },
+  {
+   "click": "dialog.dlg-notes[open] button[type=submit]"
+  },
+  {
+   "wait": 1000
+  },
+  {
+   "click": "#view-notes .note-card[data-key=\"n::Ghost\"]"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] .note-text",
+   "timeout": 5000
+  },
+  {
+   "eval": "fetch('/api/notes/delete', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({project: null, name: 'Ghost'})})"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "assert": "!document.querySelector('dialog.dlg-notes[open]') && document.getElementById('toasts').textContent.includes('no note called Ghost')",
+   "text": "a note deleted elsewhere closes its reader and says so"
+  },
+  {
+   "goto": "/#/notes/boat"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "assert": "document.querySelector('#view-notes .note-group.arrived').dataset.group === 'boat' && document.activeElement.dataset.key === 'g:boat'",
+   "text": "the link from Projects opens the group, rings it and focuses its header"
+  },
+  {
+   "eval": "document.querySelectorAll('#toasts .toast button').forEach((b) => b.click())"
+  },
+  {
+   "shot": "notes-boat.png"
+  },
+  {
+   "click": "#view-notes .note-card[data-key^=\"n::Meeting with\"]"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] .note-text",
+   "timeout": 5000
+  },
+  {
+   "assert": "(() => { const t = document.querySelector('.dlg-notes .note-title'); return t.scrollWidth <= t.clientWidth && t.textContent.length > 50; })()",
+   "text": "a very long title wraps inside the reader"
+  },
+  {
+   "shot": "notes-long-title.png"
+  },
+  {
+   "click": ".dlg-notes .sheet-head button[aria-label=Close]"
+  },
+  {
+   "eval": "(() => { window.__orig = window.fetch; window.fetch = (u, o) => String(u).includes('/api/notes') ? Promise.reject(new TypeError('x')) : window.__orig(u, o); })()"
+  },
+  {
+   "fetch": "/demo/note?title=Gift%20ideas&line=again"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "document.querySelector('#view-notes .nt-problem.nt-stale').textContent.includes('Last known') && document.querySelector('#view-notes .nt-problem').textContent.includes('Jarvis couldn\\'t refresh the notes: ') && document.querySelectorAll('#view-notes .note-card').length > 0",
+   "text": "a failed refresh says so, with Retry, and the last known list stays"
+  },
+  {
+   "shot": "notes-error.png"
+  },
+  {
+   "eval": "window.fetch = window.__orig"
+  },
+  {
+   "click": "#view-notes [data-key=retry]"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelectorAll('#view-notes .note-card').length > 5 && !document.querySelector('#view-notes .nt-problem')",
+   "text": "Retry brings the list back"
+  },
+  {
+   "eval": "(() => { window.fetch = (u, o) => String(u).endsWith('/api/notes') ? Promise.resolve(new Response(JSON.stringify({groups: [{project: null, title: 'Desktop', path: 'x', notes: []}, {project: 'boat', title: 'boat', path: 'y', notes: []}]}), {headers: {'content-type': 'application/json'}})) : window.__orig(u, o); })()"
+  },
+  {
+   "fetch": "/demo/note?title=Gift%20ideas&line=again"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "document.querySelector('#view-notes .empty h2').textContent === 'No notes yet' && document.querySelector('#view-notes .view-sub').textContent === 'No notes yet'",
+   "text": "with no notes at all the empty state shows"
+  },
+  {
+   "shot": "notes-empty.png"
+  },
+  {
+   "eval": "window.fetch = window.__orig"
+  },
+  {
+   "fetch": "/demo/note?title=Gift%20ideas&line=again"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "document.querySelectorAll('#view-notes .note-card').length > 5",
+   "text": "the list is back after the empty one"
+  },
+  {
+   "size": [
+    390,
+    844
+   ],
+   "mobile": true,
+   "scale": 2
+  },
+  {
+   "goto": "/#/notes"
+  },
+  {
+   "waitFor": "#view-notes .note-card",
+   "timeout": 8000
+  },
+  {
+   "assert": "document.querySelector('#view-notes input[type=search]').getBoundingClientRect().width > 300",
+   "text": "the filter is on the phone, full width"
+  },
+  {
+   "eval": "document.querySelectorAll('#toasts .toast button').forEach((b) => b.click())"
+  },
+  {
+   "eval": "document.querySelector('#view-notes .view-body').scrollTop = 0"
+  },
+  {
+   "shot": "notes-phone.png"
+  },
+  {
+   "click": "#view-notes .note-card"
+  },
+  {
+   "waitFor": "dialog.dlg-notes[open] .note-text",
+   "timeout": 5000
+  },
+  {
+   "assert": "[...document.querySelectorAll('dialog.dlg-notes[open] button')].every((b) => b.getBoundingClientRect().height >= 44)",
+   "text": "every reader button is 44 px tall on the phone"
+  },
+  {
+   "shot": "notes-phone-open.png"
+  },
+  {
+   "click": ".dlg-notes .sheet-head button[aria-label=Close]"
+  },
+  {
+   "size": [
+    380,
+    520
+   ],
+   "mobile": true,
+   "scale": 1
+  },
+  {
+   "goto": "/#/notes"
+  },
+  {
+   "waitFor": "#view-notes .note-card",
+   "timeout": 8000
+  },
+  {
+   "eval": "document.querySelectorAll('#toasts .toast button').forEach((b) => b.click())"
+  },
+  {
+   "eval": "document.querySelector('#view-notes .view-body').scrollTop = 0"
+  },
+  {
+   "assert": "(() => { const h = document.querySelector('#h-notes').getBoundingClientRect(); const b = document.querySelector('#view-notes .view-actions .btn.primary').getBoundingClientRect(); return Math.abs((h.top + h.height / 2) - (b.top + b.height / 2)) <= 2; })()",
+   "text": "with no subtitle the title lines up with New note"
+  },
+  {
+   "shot": "notes-smallest.png"
+  }
+ ]
+}

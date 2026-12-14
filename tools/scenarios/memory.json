@@ -1,0 +1,324 @@
+{
+ "steps": [
+  {
+   "size": [
+    1100,
+    760
+   ]
+  },
+  {
+   "goto": "/#/memory"
+  },
+  {
+   "waitFor": "#mem-add"
+  },
+  {
+   "eval": "(async()=>{ if (document.querySelectorAll('#view-memory .lrow').length === 0) { for (const t of [\"The user studies mechanical engineering.\", \"Prefers metric units and short answers.\", \"Has a 3D printer with a 0.4 mm nozzle.\", \"Likes calm instrumental music while studying.\", \"Thesis supervisor is Dr. Smith; meetings are on Thursdays at 14:00.\", \"Prefers tea to coffee.\", \"Speaks Estonian and English; answers in English unless asked.\", \"Boat project: plywood and epoxy, 3.2 m hull.\"]) { await fetch('/api/memories/add', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text:t})}); await new Promise(r=>setTimeout(r,1100)); } } return true; })()"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelectorAll('#view-memory .lrow').length >= 3",
+   "text": "the list shows the facts"
+  },
+  {
+   "assert": "document.getElementById('h-memory').textContent === 'Memory'",
+   "text": "the heading"
+  },
+  {
+   "assert": "/things? Jarvis remembers about you/.test(document.querySelector('#view-memory .view-sub').textContent)",
+   "text": "the summary"
+  },
+  {
+   "assert": "document.querySelector('[data-count-for=memory]').textContent === String(document.querySelectorAll('#view-memory .lrow').length)",
+   "text": "the rail count"
+  },
+  {
+   "shot": "memory-desktop.png"
+  },
+  {
+   "eval": "(()=>{const t=document.querySelector('#view-memory .lrow .l-date'); t.dataset.was=t.textContent; t.textContent='14 Nov 2025'; return 1})()"
+  },
+  {
+   "assert": "document.querySelector('#view-memory .lrow .l-date').getBoundingClientRect().height < 24",
+   "text": "a date with a year stays on one line"
+  },
+  {
+   "eval": "(()=>{const t=document.querySelector('#view-memory .lrow .l-date'); t.textContent=t.dataset.was; return 1})()"
+  },
+  {
+   "type": "#mem-add",
+   "text": "Likes tea in the afternoon"
+  },
+  {
+   "click": "#view-memory .add-row .btn.primary"
+  },
+  {
+   "waitFor": "#toasts .toast"
+  },
+  {
+   "assert": "[...document.querySelectorAll('#toasts .toast-text')].some(t => t.textContent === 'Jarvis will remember that.')",
+   "text": "added toast"
+  },
+  {
+   "assert": "document.querySelector('#view-memory .lrow .l-text').textContent === 'Likes tea in the afternoon'",
+   "text": "newest first"
+  },
+  {
+   "assert": "document.getElementById('mem-add').value === ''",
+   "text": "the field clears"
+  },
+  {
+   "type": "#mem-add",
+   "text": "Likes tea in the afternoon"
+  },
+  {
+   "click": "#view-memory .add-row .btn.primary"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "[...document.querySelectorAll('#toasts .toast-text')].some(t => t.textContent === 'Jarvis already remembers that.')",
+   "text": "the same fact again says so"
+  },
+  {
+   "type": "#mem-add",
+   "text": "My password is hunter2"
+  },
+  {
+   "expect_fail": "/api/memories/add",
+   "status": 400
+  },
+  {
+   "click": "#view-memory .add-row .btn.primary"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.querySelector('#view-memory .mem-wrap > .form-error').textContent.includes('passwords')",
+   "text": "a password-like text is refused under the field"
+  },
+  {
+   "assert": "document.getElementById('mem-add').value === 'My password is hunter2'",
+   "text": "the refused text stays in the field"
+  },
+  {
+   "eval": "(()=>{const f=document.getElementById('mem-add'); f.value=''; f.dispatchEvent(new Event('input')); return 1})()"
+  },
+  {
+   "click": "#view-memory .lrow [data-act=edit]"
+  },
+  {
+   "waitFor": "#mem-edit"
+  },
+  {
+   "assert": "document.activeElement.id === 'mem-edit'",
+   "text": "the edit field has focus"
+  },
+  {
+   "type": "#mem-edit",
+   "text": " with milk"
+  },
+  {
+   "shot": "memory-desktop-edit.png"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.querySelector('#view-memory .lrow .l-text').textContent === 'Likes tea in the afternoon with milk'",
+   "text": "edit keeps its place and shows the new text"
+  },
+  {
+   "assert": "!document.getElementById('mem-edit')",
+   "text": "the edit closed"
+  },
+  {
+   "click": "#view-memory .lrow [data-act=edit]"
+  },
+  {
+   "waitFor": "#mem-edit"
+  },
+  {
+   "key": "Escape"
+  },
+  {
+   "assert": "!document.getElementById('mem-edit')",
+   "text": "Escape cancels"
+  },
+  {
+   "type": "#mem-search",
+   "text": "milk"
+  },
+  {
+   "assert": "document.querySelectorAll('#view-memory .lrow').length === 1",
+   "text": "search narrows the list"
+  },
+  {
+   "eval": "(()=>{const s=document.getElementById('mem-search'); s.value='zzzz'; s.dispatchEvent(new Event('input')); return 1})()"
+  },
+  {
+   "assert": "document.querySelector('.mem-nomatch') && !document.querySelector('.mem-nomatch').hidden",
+   "text": "no match line"
+  },
+  {
+   "eval": "(()=>{const s=document.getElementById('mem-search'); s.value=''; s.dispatchEvent(new Event('input')); return 1})()"
+  },
+  {
+   "eval": "window.__n = document.querySelectorAll('#view-memory .lrow').length"
+  },
+  {
+   "click": "#view-memory .lrow [data-act=forget]"
+  },
+  {
+   "wait": 800
+  },
+  {
+   "assert": "document.querySelectorAll('#view-memory .lrow').length === window.__n - 1",
+   "text": "forget removes one row"
+  },
+  {
+   "eval": "fetch('/api/memories/add', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text:\"A very long fact that goes on and on about the boat, the hull, the epoxy and the plywood, and what to remember about sanding between each of the many coats of varnish, so the row has to cope with two \"})}).then(r=>r.status)"
+  },
+  {
+   "wait": 800
+  },
+  {
+   "assert": "document.querySelector('#view-memory .lrow .l-text').textContent.length >= 190",
+   "text": "a very long fact is shown on one line"
+  },
+  {
+   "assert": "(()=>{const e=document.querySelector('#view-memory .lrow .l-text'); return e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis'})()",
+   "text": "it is cut with an ellipsis, not wrapped"
+  },
+  {
+   "shot": "memory-desktop-long.png"
+  },
+  {
+   "click": "#view-memory .mem-forget-head"
+  },
+  {
+   "waitFor": "#dlg-confirm"
+  },
+  {
+   "assert": "document.getElementById('confirm-title').textContent === 'Forget everything Jarvis remembers about you?'",
+   "text": "today's question"
+  },
+  {
+   "assert": "/^All \\d+ facts go\\. This can't be undone\\.$/.test(document.getElementById('confirm-text').textContent)",
+   "text": "the count in the text"
+  },
+  {
+   "shot": "memory-desktop-confirm.png"
+  },
+  {
+   "click": "#confirm-no"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.querySelectorAll('#view-memory .lrow').length >= 2",
+   "text": "Cancel keeps the facts"
+  },
+  {
+   "click": "#view-memory .mem-forget-head"
+  },
+  {
+   "waitFor": "#confirm-yes"
+  },
+  {
+   "click": "#confirm-yes"
+  },
+  {
+   "waitFor": "#view-memory .empty"
+  },
+  {
+   "assert": "document.querySelector('#view-memory .empty h2').textContent === \"Jarvis doesn't remember anything about you yet.\"",
+   "text": "the empty state"
+  },
+  {
+   "assert": "document.querySelector('#view-memory .mem-forget-head').hidden",
+   "text": "Forget everything is hidden when empty"
+  },
+  {
+   "shot": "memory-desktop-empty.png"
+  },
+  {
+   "eval": "(async()=>{ if (document.querySelectorAll('#view-memory .lrow').length === 0) { for (const t of [\"The user studies mechanical engineering.\", \"Prefers metric units and short answers.\", \"Has a 3D printer with a 0.4 mm nozzle.\", \"Likes calm instrumental music while studying.\", \"Thesis supervisor is Dr. Smith; meetings are on Thursdays at 14:00.\", \"Prefers tea to coffee.\", \"Speaks Estonian and English; answers in English unless asked.\", \"Boat project: plywood and epoxy, 3.2 m hull.\"]) { await fetch('/api/memories/add', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text:t})}); await new Promise(r=>setTimeout(r,1100)); } } return true; })()"
+  },
+  {
+   "wait": 500
+  },
+  {
+   "assert": "document.querySelectorAll('#view-memory .lrow').length >= 3",
+   "text": "the demo is seeded again"
+  },
+  {
+   "size": [
+    860,
+    700
+   ]
+  },
+  {
+   "shot": "memory-narrow.png"
+  },
+  {
+   "size": [
+    390,
+    844
+   ],
+   "mobile": true,
+   "scale": 2
+  },
+  {
+   "goto": "/#/memory"
+  },
+  {
+   "waitFor": "#mem-add"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "assert": "getComputedStyle(document.querySelector('#view-memory .mem-forget-head')).display === 'none' && getComputedStyle(document.querySelector('#view-memory .mem-forget-foot')).display !== 'none'",
+   "text": "on the phone Forget everything sits under the list"
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-memory .icon-btn, #view-memory .btn, #view-memory .input')].every(e=>{const r=e.getBoundingClientRect(); return r.height>=43.5 && r.width>=43.5 || r.width===0})",
+   "text": "touch targets are at least 44 px"
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-memory .lrow .l-text')].every(t => t.scrollHeight <= t.clientHeight + 1) && document.querySelector('#view-memory .lrow .l-date').offsetWidth <= 56",
+   "text": "on the phone every fact wraps in full and the date takes little width"
+  },
+  {
+   "shot": "memory-phone.png"
+  },
+  {
+   "size": [
+    380,
+    520
+   ]
+  },
+  {
+   "goto": "/#/memory"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "shot": "memory-smallest.png"
+  },
+  {
+   "assert": "document.documentElement.scrollWidth <= 380",
+   "text": "nothing scrolls sideways at 380 px"
+  }
+ ]
+}
