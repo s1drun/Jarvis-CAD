@@ -1,0 +1,66 @@
+/* The Memory view's own rules: every selector names #view-memory or .dlg-memory. */
+
+/* ---------- the page: one centred column ---------- */
+#view-memory .mem-wrap { max-width: 880px; margin: 0 auto; }
+#view-memory .add-row { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); }
+#view-memory .add-row .input { flex: 1; min-height: 44px; }
+#view-memory .add-row .btn { min-height: 44px; }
+#view-memory .mem-wrap > .form-error { margin: calc(var(--space-2) * -1) 0 var(--space-3); }
+#view-memory .view-actions .search { width: 240px; }
+#view-memory .mem-forget-foot { display: none; justify-content: center; margin-top: var(--space-4); }
+#view-memory .mem-nomatch { margin: var(--space-4) 0; text-align: center; }
+#view-memory .foot-hint { margin: var(--space-4) 0 0; color: var(--text-3); font-size: var(--fs-14); display: flex; gap: var(--space-2); align-items: center; }
+
+/* ---------- the bordered list: one line per fact ---------- */
+#view-memory .list-head {
+  display: flex; align-items: center; gap: var(--space-3); min-height: 36px; padding: 0 var(--space-4);
+  background: var(--bg-2); border-bottom: 1px solid var(--line); font-size: var(--fs-12); font-weight: 600; color: var(--text-3);
+}
+#view-memory .list-head span:first-child { margin-right: auto; }
+#view-memory .list-head .lh-date { width: auto; min-width: 76px; text-align: right; margin-right: calc(var(--space-6) * 2 + var(--space-3)); }
+#view-memory .lrow {
+  display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  transition: background var(--t-fast);
+}
+#view-memory .list-head + .lrow { border-top: 0; }
+#view-memory .lrow:hover { background: var(--bg-2); }
+#view-memory .lrow .l-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-memory .lrow .l-date {
+  width: auto; min-width: 76px; white-space: nowrap; flex: none; text-align: right; font-size: var(--fs-12); color: var(--text-3); font-variant-numeric: tabular-nums;
+}
+#view-memory .lrow .l-auto { flex: none; }
+#view-memory .lrow .icon-btn { width: 32px; height: 32px; color: var(--text-3); }
+#view-memory .lrow:hover .icon-btn, #view-memory .lrow:focus-within .icon-btn { color: var(--text-2); }
+#view-memory .lrow .icon-btn.danger:hover { color: var(--danger); }
+#view-memory .lrow .row-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+
+/* ---------- a row being edited ---------- */
+#view-memory .lrow.editing {
+  flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  background: var(--bg-2); box-shadow: inset 3px 0 0 var(--accent);
+}
+#view-memory .lrow.editing .textarea { min-height: 64px; }
+#view-memory .edit-foot { display: flex; align-items: center; gap: var(--space-2); }
+#view-memory .edit-foot .hint { margin-right: auto; }
+
+/* ---------- the phone: facts wrap in full, the search takes its own line, Forget everything moves under the list ---------- */
+@media (max-width: 719px) {
+  #view-memory .view-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "sub" "actions"; row-gap: var(--space-1); }
+  #view-memory .view-actions { justify-content: stretch; margin-top: var(--space-2); }
+  #view-memory .view-actions .search { width: 100%; flex: 1; }
+  #view-memory .view-actions .search .input { min-height: 44px; }
+  #view-memory .mem-forget-head { display: none; }
+  #view-memory .mem-forget-foot { display: flex; }
+  /* a fact wraps in full (a tooltip does nothing on touch); the date takes only its own width */
+  #view-memory .lrow { align-items: flex-start; gap: var(--space-2); }
+  #view-memory .lrow .l-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; padding-top: var(--space-3); }
+  #view-memory .lrow .l-date { width: auto; min-width: 0; padding-top: var(--space-3); line-height: 21px; }
+  #view-memory .lrow .icon-btn { width: 44px; height: 44px; }
+  #view-memory .list-head .lh-date { margin-right: calc(var(--space-6) * 3 - var(--space-1)); width: auto; min-width: 0; }
+  #view-memory .edit-foot { flex-wrap: wrap; }
+  #view-memory .edit-foot .hint { flex-basis: 100%; }
+  #view-memory .edit-foot .btn:first-of-type { margin-left: auto; }
+}
+@media (max-width: 719px) and (max-height: 599px) {
+  #view-memory .view-head { padding-bottom: var(--space-2); }
+}

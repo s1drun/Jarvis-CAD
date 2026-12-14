@@ -1,0 +1,608 @@
+{
+ "steps": [
+  {
+   "size": [
+    1100,
+    760
+   ],
+   "mobile": false,
+   "scale": 1
+  },
+  {
+   "fetch": "/demo/ready"
+  },
+  {
+   "fetch": "/demo/local?on=0"
+  },
+  {
+   "fetch": "/demo/settings?home_city=Tallinn&wake_threshold=0.5&audio_mode=headset&units=metric"
+  },
+  {
+   "goto": "/#/settings"
+  },
+  {
+   "waitFor": "#view-settings #save-state"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "document.querySelector('#s-city').value === 'Tallinn' && !document.querySelector('#s-city').disabled",
+   "text": "the fields are filled from the server"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === 'No unsaved changes' && document.querySelector('#save').disabled && document.querySelector('#discard').hidden",
+   "text": "clean: Save disabled, Discard hidden"
+  },
+  {
+   "assert": "document.querySelector('#s-voice').selectedOptions[0].textContent.includes('·')",
+   "text": "voices carry their labels"
+  },
+  {
+   "assert": "/^Jarvis \\S+$/.test(document.querySelector('#view-settings #settings-about .usage-lines li span:last-child').textContent)",
+   "text": "About shows the version"
+  },
+  {
+   "shot": "settings-clean.png"
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-wake'); e.value = \"0.6\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "click": "#view-settings .seg[aria-labelledby='sl-audio_mode'] button[data-value='speakers']"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === '2 unsaved changes: wake sensitivity, audio'",
+   "text": "the save bar lists the two changes"
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-settings .set-row.is-changed')].map((r) => r.dataset.key).join(',') === 'wake_threshold,audio_mode'",
+   "text": "both rows are marked Changed"
+  },
+  {
+   "assert": "!document.querySelector('#view-settings .set-nav a[data-sec=voice] .changed-dot').hidden && document.querySelector('#view-settings .set-nav a[data-sec=brain] .changed-dot').hidden",
+   "text": "the Voice section has the dot"
+  },
+  {
+   "assert": "!document.querySelector('#save').disabled && !document.querySelector('#discard').hidden",
+   "text": "Save and Discard are offered"
+  },
+  {
+   "assert": "document.querySelector('#view-settings .set-row[data-key=audio_mode] .hint').textContent.startsWith('With speakers')",
+   "text": "the audio hint follows the choice"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "shot": "settings-dirty.png"
+  },
+  {
+   "fetch": "/demo/settings?home_city=Tartu&wake_threshold=0.75"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector('#s-city').value === 'Tartu'",
+   "text": "a settings event updates the untouched city"
+  },
+  {
+   "assert": "document.querySelector('#s-wake').value === '0.6' && document.querySelector('#view-settings .range-val').textContent === '0.60'",
+   "text": "the edited wake sensitivity is kept"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === '2 unsaved changes: wake sensitivity, audio'",
+   "text": "still two unsaved changes"
+  },
+  {
+   "fetch": "/demo/local?on=1"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector('#view-settings .seg[aria-labelledby=sl-brain_mode] button[data-value=local]').getAttribute('aria-pressed') === 'true'",
+   "text": "local mode: the untouched brain control follows"
+  },
+  {
+   "assert": "document.querySelector('#view-settings .local-free') && document.querySelector('#view-settings .local-free').textContent === 'Local mode is free: nothing is counted.'",
+   "text": "usage says local mode is free"
+  },
+  {
+   "assert": "document.querySelector('#s-wake').value === '0.6' && document.querySelector('#save-bar').classList.contains('dirty')",
+   "text": "the edits survive the local switch"
+  },
+  {
+   "shot": "settings-local.png"
+  },
+  {
+   "fetch": "/demo/local?on=0"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "!document.querySelector('#view-settings .local-free') && document.querySelector('#view-settings .usage-lines li').textContent.startsWith('Today')",
+   "text": "Claude mode: usage lines, no local line"
+  },
+  {
+   "click": "#discard"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === 'No unsaved changes' && document.querySelector('#s-wake').value === '0.75'",
+   "text": "Discard puts the saved values back"
+  },
+  {
+   "assert": "document.querySelector('#view-settings .seg[aria-labelledby=sl-audio_mode] button[data-value=headset]').getAttribute('aria-pressed') === 'true'",
+   "text": "audio is back to Headset"
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-settings .set-row.is-changed')].map((r) => r.dataset.key).join(',') === ''",
+   "text": "no row is marked"
+  },
+  {
+   "eval": "document.querySelector('#s-city').select()"
+  },
+  {
+   "type": "#s-city",
+   "text": "Narva"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === '1 unsaved change: home city'",
+   "text": "typing a city makes one change"
+  },
+  {
+   "click": "#save"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === 'Saved' && document.querySelector('#save').disabled",
+   "text": "Save shows Saved"
+  },
+  {
+   "assert": "document.querySelector('#s-city').value === 'Narva'",
+   "text": "the city is saved"
+  },
+  {
+   "wait": 2200
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === 'No unsaved changes'",
+   "text": "then the normal text"
+  },
+  {
+   "eval": "(() => { if (window.__stubbed) return 'stubbed'; window.__stubbed = true; window.__calls = []; window.__refuse = null; const real = window.fetch.bind(window); window.fetch = (u, init) => { const path = String(u); const post = init && init.method === 'POST'; if (post && path === '/api/voice/preview') { window.__calls.push([path, init.body]); return Promise.resolve(window.__refuse === path ? new Response(JSON.stringify({ error: 'No voice available' }), { status: 400 }) : new Response(null, { status: 204 })); } if (post && window.__refuse === path) { window.__calls.push([path, init.body]); window.__refuse = null; return Promise.resolve(new Response(JSON.stringify({ error: \"Home city can't be empty\" }), { status: 400, headers: { 'content-type': 'application/json' } })); } return real(u, init); }; return 'stubbed'; })()"
+  },
+  {
+   "eval": "window.__refuse = '/api/settings'"
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-city'); e.value = \"  \"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === '1 unsaved change: home city'",
+   "text": "an empty city is a change"
+  },
+  {
+   "click": "#save"
+  },
+  {
+   "wait": 500
+  },
+  {
+   "assert": "document.querySelector('#settings-error').textContent === \"Home city can't be empty\"",
+   "text": "the server's sentence shows in the save bar"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === '1 unsaved change: home city' && document.querySelector('#s-city').value === '  '",
+   "text": "a refusal changes nothing: the field stays as typed"
+  },
+  {
+   "shot": "settings-refused.png"
+  },
+  {
+   "click": ".rail a[data-nav='chat']"
+  },
+  {
+   "waitFor": "#dlg-confirm"
+  },
+  {
+   "assert": "document.querySelector('#confirm-title').textContent === 'Discard 1 unsaved change?' && document.querySelector('#confirm-text').textContent === 'Not saved: home city.'",
+   "text": "leaving asks first"
+  },
+  {
+   "assert": "document.querySelector('#confirm-no').textContent === 'Keep editing' && document.querySelector('#confirm-yes').textContent === 'Discard'",
+   "text": "with Keep editing and Discard"
+  },
+  {
+   "shot": "settings-leave.png"
+  },
+  {
+   "click": "#confirm-no"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.body.dataset.view === 'settings' && document.querySelector('#s-city').value === '  ' && document.querySelector('#save-bar').classList.contains('dirty')",
+   "text": "Keep editing stays, the edit is kept"
+  },
+  {
+   "click": "#view-settings .set-nav a[data-sec='usage']"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "!document.querySelector('#dlg-confirm').open",
+   "text": "a section link does not ask"
+  },
+  {
+   "assert": "document.activeElement === document.querySelector('#sh-usage') && document.querySelector('#view-settings .set-nav a[data-sec=usage]').getAttribute('aria-current') === 'true'",
+   "text": "the section's heading has focus and its link is marked"
+  },
+  {
+   "assert": "document.querySelector('#settings-error').textContent !== '' && document.querySelector('#s-city').value === '  '",
+   "text": "the draft and its error survive the section change"
+  },
+  {
+   "shot": "settings-usage-dirty.png"
+  },
+  {
+   "click": ".rail a[data-nav='chat']"
+  },
+  {
+   "waitFor": "#dlg-confirm"
+  },
+  {
+   "click": "#confirm-yes"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "assert": "document.body.dataset.view === 'chat'",
+   "text": "Discard leaves"
+  },
+  {
+   "goto": "/#/settings"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector('#s-city').value === 'Narva' && document.getElementById('save-state').textContent === 'No unsaved changes' && document.querySelector('#settings-error').textContent === ''",
+   "text": "back again: the saved city, nothing unsaved"
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-voice'); e.value = \"bf_emma\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "click": "#preview"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "window.__calls.some(([p, b]) => p === '/api/voice/preview' && JSON.parse(b).voice === 'bf_emma')",
+   "text": "Preview posts the chosen, unsaved voice"
+  },
+  {
+   "eval": "window.__refuse = '/api/voice/preview'"
+  },
+  {
+   "click": "#preview"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.querySelector('#settings-error').textContent === 'No voice available'",
+   "text": "a preview failure shows in the save bar"
+  },
+  {
+   "click": "#discard"
+  },
+  {
+   "assert": "document.querySelector('#settings-error').textContent === '' && document.querySelector('#s-voice').value === 'bm_daniel'",
+   "text": "Discard clears the error and the voice"
+  },
+  {
+   "assert": "document.querySelector('#push-switch').getAttribute('role') === 'switch' && document.querySelector('#push-switch').checked === false",
+   "text": "the push switch starts off"
+  },
+  {
+   "click": "#push-switch"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "assert": "document.querySelector('#push-switch').checked === false && document.querySelector('#push-note').textContent.length > 0",
+   "text": "push refused by this browser: the switch snaps back with a note"
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === 'No unsaved changes'",
+   "text": "the push switch is not part of the draft"
+  },
+  {
+   "fetch": "/demo/settings?home_city=Narva"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-wake'); e.value = \"0.6\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-city'); e.value = \"Tartu\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "click": ".rail a[data-nav='chat']"
+  },
+  {
+   "waitFor": "#dlg-confirm"
+  },
+  {
+   "assert": "document.querySelector('#confirm-title').textContent === 'Discard 2 unsaved changes?'",
+   "text": "two edits: the question counts two"
+  },
+  {
+   "fetch": "/demo/settings?home_city=Tartu"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "assert": "document.getElementById('save-state').textContent === '1 unsaved change: wake sensitivity' && document.querySelector('#confirm-title').textContent === 'Discard 1 unsaved change?' && document.querySelector('#confirm-text').textContent === 'Not saved: wake sensitivity.'",
+   "text": "a settings event while the question is open: its count and list follow the draft"
+  },
+  {
+   "shot": "settings-leave-updated.png"
+  },
+  {
+   "click": "#confirm-no"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "click": "#discard"
+  },
+  {
+   "fetch": "/demo/settings?home_city=Narva"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "eval": "window.__gets = performance.getEntriesByType('resource').filter((e) => /^\\/api\\/(settings|usage)$/.test(new URL(e.name).pathname)).length"
+  },
+  {
+   "click": "#view-settings .set-nav a[data-sec='brain']"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "click": "#view-settings .set-nav a[data-sec='usage']"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "performance.getEntriesByType('resource').filter((e) => /^\\/api\\/(settings|usage)$/.test(new URL(e.name).pathname)).length === window.__gets",
+   "text": "section links inside Settings fetch nothing again"
+  },
+  {
+   "eval": "import('/static/js/store.js').then((m) => { m.dispatch({ type: 'usage', lines: ['Today: 0.10 USD', 'no colon line here at all', '', '   '], note: '' }); return 1; })"
+  },
+  {
+   "wait": 200
+  },
+  {
+   "assert": "(() => { const li = [...document.querySelectorAll('#settings-usage .usage-lines li')]; return li.length === 2 && li.every((l) => l.textContent.trim()); })()",
+   "text": "empty usage lines draw no empty rows"
+  },
+  {
+   "eval": "Promise.all([import('/static/js/store.js'), fetch('/api/usage').then((r) => r.json())]).then(([m, u]) => { m.dispatch({ type: 'usage', ...u }); return 1; })"
+  },
+  {
+   "wait": 200
+  },
+  {
+   "goto": "/#/chat"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "goto": "/#/settings/usage"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "assert": "document.querySelector('#view-settings .set-nav a[data-sec=usage]').getAttribute('aria-current') === 'true'",
+   "text": "#/settings/usage opens Claude usage"
+  },
+  {
+   "shot": "settings-usage.png"
+  },
+  {
+   "size": [
+    860,
+    700
+   ],
+   "mobile": false,
+   "scale": 1
+  },
+  {
+   "goto": "/#/settings"
+  },
+  {
+   "wait": 800
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-wake'); e.value = \"0.6\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "assert": "getComputedStyle(document.querySelector('#view-settings .set-nav')).flexDirection === 'row'",
+   "text": "860 px: the section nav is a row"
+  },
+  {
+   "shot": "settings-860.png"
+  },
+  {
+   "goto": "/#/settings/brain"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "eval": "(() => { const b = document.querySelector('#view-settings .view-body'); b.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); b.scrollTop += document.querySelector('#settings-brain').getBoundingClientRect().top - b.getBoundingClientRect().top - 160; return b.scrollTop; })()"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "assert": "document.querySelector('#view-settings .set-nav a[data-sec=brain]').getAttribute('aria-current') === 'true'",
+   "text": "860 px: the card 160 px under the top is the marked one"
+  },
+  {
+   "shot": "settings-860-brain.png"
+  },
+  {
+   "click": "#discard"
+  },
+  {
+   "size": [
+    390,
+    844
+   ],
+   "mobile": true,
+   "scale": 2
+  },
+  {
+   "goto": "/#/settings"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-wake'); e.value = \"0.6\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "click": "#view-settings .seg[aria-labelledby='sl-audio_mode'] button[data-value='speakers']"
+  },
+  {
+   "assert": "document.querySelector('#save-bar').getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top + 1",
+   "text": "phone: the save bar sits above the tab bar"
+  },
+  {
+   "assert": "getComputedStyle(document.querySelector('#view-settings .ss-list')).display === 'none' && document.querySelector('#save').getBoundingClientRect().height >= 44",
+   "text": "phone: the list part is hidden (spec 5.4), Save at least 44 px"
+  },
+  {
+   "assert": "(() => [...document.querySelectorAll('#view-settings button, #view-settings a, #view-settings select, #view-settings input')].filter((e) => e.getClientRects().length && !e.disabled).every((e) => e.getBoundingClientRect().height >= 44 || (e.closest('label') && e.closest('label').getBoundingClientRect().height >= 44)))()",
+   "text": "phone: every control is at least 44 px tall"
+  },
+  {
+   "eval": "import('/static/js/store.js').then((m) => { m.dispatch({ type: 'usage', lines: ['Averyveryverylonglabelwithoutanyspacesatall: 12.34 USD'], note: '' }); return 1; })"
+  },
+  {
+   "wait": 200
+  },
+  {
+   "assert": "(() => { const li = document.querySelector('#settings-usage .usage-lines li'); const v = li.lastElementChild.getBoundingClientRect(); return v.right <= li.getBoundingClientRect().right + 1; })()",
+   "text": "phone: a long usage label wraps and the figure stays inside the card"
+  },
+  {
+   "eval": "Promise.all([import('/static/js/store.js'), fetch('/api/usage').then((r) => r.json())]).then(([m, u]) => { m.dispatch({ type: 'usage', ...u }); return 1; })"
+  },
+  {
+   "wait": 200
+  },
+  {
+   "assert": "[...document.querySelectorAll('#view-settings .set-nav a')].every((a) => a.getBoundingClientRect().height >= 44)",
+   "text": "phone: section tabs are 44 px"
+  },
+  {
+   "eval": "document.querySelector('#view-settings .view-body').scrollTop = 0"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "shot": "settings-phone.png"
+  },
+  {
+   "eval": "document.querySelector('#view-settings .view-body').scrollTop = 900"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "Math.abs(document.querySelector('#view-settings .set-nav').getBoundingClientRect().top - document.querySelector('#view-settings .view-body').getBoundingClientRect().top) < 2",
+   "text": "phone: the section tabs stick to the top"
+  },
+  {
+   "shot": "settings-phone-scrolled.png"
+  },
+  {
+   "goto": "/#/settings/usage"
+  },
+  {
+   "wait": 1200
+  },
+  {
+   "assert": "(() => { const a = document.querySelector('#view-settings .set-nav a[data-sec=usage]').getBoundingClientRect(); return a.left >= 0 && a.right <= window.innerWidth && document.querySelector('#view-settings .set-nav a[data-sec=usage]').getAttribute('aria-current') === 'true'; })()",
+   "text": "phone: #/settings/usage marks its tab and scrolls it into the row"
+  },
+  {
+   "shot": "settings-phone-usage.png"
+  },
+  {
+   "click": "#discard"
+  },
+  {
+   "size": [
+    380,
+    520
+   ],
+   "mobile": true,
+   "scale": 2
+  },
+  {
+   "goto": "/#/settings"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "eval": "(() => { const e = document.querySelector('#s-wake'); e.value = \"0.6\"; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return e.value; })()"
+  },
+  {
+   "assert": "document.querySelector('#save-bar').getBoundingClientRect().bottom <= window.innerHeight",
+   "text": "380x520: the save bar is on screen"
+  },
+  {
+   "eval": "document.querySelector('#view-settings .view-body').scrollTop = 0"
+  },
+  {
+   "wait": 400
+  },
+  {
+   "shot": "settings-380.png"
+  },
+  {
+   "click": "#discard"
+  },
+  {
+   "fetch": "/demo/settings?home_city=Tallinn&wake_threshold=0.5"
+  }
+ ]
+}

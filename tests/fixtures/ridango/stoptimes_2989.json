@@ -1,0 +1,400 @@
+[
+ {
+  "pattern": {
+   "id": "1:31R_9970_1_3:0:01",
+   "desc": "31R",
+   "routeId": "1:31R_9970_1_3",
+   "routeDetails": {
+    "id": "1:31R_9970_1_3",
+    "agency": null,
+    "shortName": "31R",
+    "longName": "Soola - Külasüda - Kärevere sild - Külasüda - Soola",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 3,
+    "stopCount": 41,
+    "scheduledArrival": "2026-12-08T10:02:00+02:00",
+    "scheduledDeparture": "2026-12-08T10:02:00+02:00",
+    "realtimeArrival": "2026-12-08T10:02:00+02:00",
+    "realtimeDeparture": "2026-12-08T10:02:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Soola - Külasüda - Kärevere sild - Külasüda - Soola",
+    "tripId": "1:31R_Soola - Külasüda - Kärevere sild - Külasüda - Soola_A>B_f79efb1a43372297398e8510a401c98d|Talv_26_27-Mo-Th-tartulinn31rhansa-A-OB-1000-182f58c",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ },
+ {
+  "pattern": {
+   "id": "1:7_0634_1_3:0:01",
+   "desc": "7",
+   "routeId": "1:7_0634_1_3",
+   "routeDetails": {
+    "id": "1:7_0634_1_3",
+    "agency": null,
+    "shortName": "7",
+    "longName": "Tõrvandi - Raeplats - Kõrveküla",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 18,
+    "stopCount": 31,
+    "scheduledArrival": "2026-12-08T09:26:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:26:00+02:00",
+    "realtimeArrival": "2026-12-08T09:26:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:26:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Tõrvandi - Raeplats - Kõrveküla",
+    "tripId": "1:7_Tõrvandi - Raeplats - Kõrveküla_A>B1_1d870814a377ffc8bed1d78c28b07a9e|Talv_26_27-Mo-Th-3f4ed538859451408434b050dbfda339-Variant_-_A-A--0902-1d9c9bc",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 18,
+    "stopCount": 31,
+    "scheduledArrival": "2026-12-08T09:56:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:56:00+02:00",
+    "realtimeArrival": "2026-12-08T09:56:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:56:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Tõrvandi - Raeplats - Kõrveküla",
+    "tripId": "1:7_Tõrvandi - Raeplats - Kõrveküla_A>B1_1d870814a377ffc8bed1d78c28b07a9e|Talv_26_27-Mo-Th-3f4ed538859451408434b050dbfda339-Variant_-_A-A--0932-cdfee99",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 18,
+    "stopCount": 31,
+    "scheduledArrival": "2026-12-08T10:26:00+02:00",
+    "scheduledDeparture": "2026-12-08T10:26:00+02:00",
+    "realtimeArrival": "2026-12-08T10:26:00+02:00",
+    "realtimeDeparture": "2026-12-08T10:26:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Tõrvandi - Raeplats - Kõrveküla",
+    "tripId": "1:7_Tõrvandi - Raeplats - Kõrveküla_A>B1_1d870814a377ffc8bed1d78c28b07a9e|Talv_26_27-Mo-Th-3f4ed538859451408434b050dbfda339-Variant_-_A-A--1002-45fb8f5",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ },
+ {
+  "pattern": {
+   "id": "1:6_8417_1_3:0:01",
+   "desc": "6",
+   "routeId": "1:6_8417_1_3",
+   "routeDetails": {
+    "id": "1:6_8417_1_3",
+    "agency": null,
+    "shortName": "6",
+    "longName": "Lõunakeskus - Roheline park",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 17,
+    "stopCount": 26,
+    "scheduledArrival": "2026-12-08T09:01:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:01:00+02:00",
+    "realtimeArrival": "2026-12-08T09:01:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:01:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Lõunakeskus - Roheline park",
+    "tripId": "1:6_Lõunakeskus - Roheline park_A>B_33d3fcccc68e2e110037cc472238864a|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-B--0835-d510783",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 17,
+    "stopCount": 26,
+    "scheduledArrival": "2026-12-08T09:19:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:19:00+02:00",
+    "realtimeArrival": "2026-12-08T09:19:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:19:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Lõunakeskus - Roheline park",
+    "tripId": "1:6_Lõunakeskus - Roheline park_A>B_33d3fcccc68e2e110037cc472238864a|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-B--0855-f522f8f",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 17,
+    "stopCount": 26,
+    "scheduledArrival": "2026-12-08T09:39:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:39:00+02:00",
+    "realtimeArrival": "2026-12-08T09:39:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:39:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Lõunakeskus - Roheline park",
+    "tripId": "1:6_Lõunakeskus - Roheline park_A>B_33d3fcccc68e2e110037cc472238864a|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-B--0915-9ffa40f",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 17,
+    "stopCount": 26,
+    "scheduledArrival": "2026-12-08T09:59:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:59:00+02:00",
+    "realtimeArrival": "2026-12-08T09:59:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:59:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Lõunakeskus - Roheline park",
+    "tripId": "1:6_Lõunakeskus - Roheline park_A>B_33d3fcccc68e2e110037cc472238864a|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-B--0935-5d68962",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 17,
+    "stopCount": 26,
+    "scheduledArrival": "2026-12-08T10:19:00+02:00",
+    "scheduledDeparture": "2026-12-08T10:19:00+02:00",
+    "realtimeArrival": "2026-12-08T10:19:00+02:00",
+    "realtimeDeparture": "2026-12-08T10:19:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Lõunakeskus - Roheline park",
+    "tripId": "1:6_Lõunakeskus - Roheline park_A>B_33d3fcccc68e2e110037cc472238864a|Talv_26_27-Mo-Th-05092b4bdb4130628ca065c53f8a3969-A-B--0955-ee7556f",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ },
+ {
+  "pattern": {
+   "id": "1:13_8486_1_3:0:01",
+   "desc": "13",
+   "routeId": "1:13_8486_1_3",
+   "routeDetails": {
+    "id": "1:13_8486_1_3",
+    "agency": null,
+    "shortName": "13",
+    "longName": "Kasteheina - Puidu",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 20,
+    "stopCount": 30,
+    "scheduledArrival": "2026-12-08T09:14:30+02:00",
+    "scheduledDeparture": "2026-12-08T09:14:30+02:00",
+    "realtimeArrival": "2026-12-08T09:14:30+02:00",
+    "realtimeDeparture": "2026-12-08T09:14:30+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Kasteheina - Puidu",
+    "tripId": "1:13_Kasteheina - Puidu_A>B_3c5112f76d477c52d068370241698db6|Talv_26_27-Mo-Th-dbc1a3729774a1558171052a7e5d8490-A-OB-0845-48a6383",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 20,
+    "stopCount": 30,
+    "scheduledArrival": "2026-12-08T09:48:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:48:00+02:00",
+    "realtimeArrival": "2026-12-08T09:48:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:48:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Kasteheina - Puidu",
+    "tripId": "1:13_Kasteheina - Puidu_A>B_3c5112f76d477c52d068370241698db6|Talv_26_27-Mo-Th-dbc1a3729774a1558171052a7e5d8490-A-OB-0920-61e1cf5",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   },
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 20,
+    "stopCount": 30,
+    "scheduledArrival": "2026-12-08T10:22:30+02:00",
+    "scheduledDeparture": "2026-12-08T10:22:30+02:00",
+    "realtimeArrival": "2026-12-08T10:22:30+02:00",
+    "realtimeDeparture": "2026-12-08T10:22:30+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Kasteheina - Puidu",
+    "tripId": "1:13_Kasteheina - Puidu_A>B_3c5112f76d477c52d068370241698db6|Talv_26_27-Mo-Th-dbc1a3729774a1558171052a7e5d8490-A-OB-0955-3bca445",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ },
+ {
+  "pattern": {
+   "id": "1:31_5345_1_3:0:01",
+   "desc": "31",
+   "routeId": "1:31_5345_1_3",
+   "routeDetails": {
+    "id": "1:31_5345_1_3",
+    "agency": null,
+    "shortName": "31",
+    "longName": "Soola - Külasüda",
+    "mode": "BUS",
+    "type": 3,
+    "icon": {
+     "color": "DE2C42",
+     "textColor": "DE2C42",
+     "shape": null
+    },
+    "url": null,
+    "operatorCode": null,
+    "operatorName": null
+   }
+  },
+  "times": [
+   {
+    "stopId": "1:2989:0",
+    "stopIndex": 3,
+    "stopCount": 13,
+    "scheduledArrival": "2026-12-08T09:02:00+02:00",
+    "scheduledDeparture": "2026-12-08T09:02:00+02:00",
+    "realtimeArrival": "2026-12-08T09:02:00+02:00",
+    "realtimeDeparture": "2026-12-08T09:02:00+02:00",
+    "arrivalDelay": 0,
+    "departureDelay": 0,
+    "timepoint": true,
+    "serviceDay": 1796680800,
+    "headsign": "Soola - Külasüda",
+    "tripId": "1:31_Soola - Külasüda_A>B_57ec0061b572f35e942054770826cc96|Talv_26_27-Mo-Th-tartulinn31hansa-A-IB-0900-fe0bbad",
+    "stopPoint": null,
+    "realtime": false,
+    "canceled": false,
+    "pickupType": null,
+    "dropOffType": null,
+    "tripDirection": null
+   }
+  ]
+ }
+]

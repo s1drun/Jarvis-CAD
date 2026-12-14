@@ -1,0 +1,70 @@
+{
+  "about": "The shell at 900x700 (a narrow window): the rail stays, the Now panel becomes the strip above the conversation, every view reached by the rail with a picture of each; at 900x560 the strip's chip row is hidden (under 600 px tall). Run: node tools/shots.mjs tools/scenarios/narrow.json against tools/page_demo.py.",
+  "steps": [
+    {"size": [900, 700]},
+    {"goto": "/#/chat"},
+    {"waitFor": "body.phase-ready", "timeout": 8000},
+    {"fetch": "/demo/ready"},
+    {"fetch": "/demo/state?name=idle"},
+    {"fetch": "/demo/project?name="},
+    {"fetch": "/demo/local?on=0"},
+    {"fetch": "/demo/controls?muted=0&paused=0"},
+    {"fetch": "/demo/music?on=1&playing=1"},
+    {"wait": 700},
+
+    {"assert": "getComputedStyle(document.querySelector('.rail')).display !== 'none' && getComputedStyle(document.querySelector('.tabbar')).display === 'none'", "text": "the rail shows, the tab bar does not"},
+    {"assert": "getComputedStyle(document.querySelector('#now')).display !== 'none' && getComputedStyle(document.querySelector('#view-chat .now-feed')).flexDirection === 'row'", "text": "the Now panel is a strip of chips"},
+    {"assert": "(() => { const now = document.querySelector('#now').getBoundingClientRect(), chat = document.querySelector('#chat').getBoundingClientRect(); return now.bottom <= chat.top + 1; })()", "text": "the strip sits above the conversation"},
+    {"assert": "getComputedStyle(document.querySelector('#view-chat .music-chip')).display === 'flex'", "text": "the music chip is in the strip"},
+    {"assert": "[...document.querySelectorAll('#rail-controls .qc')].every((b) => b.getBoundingClientRect().width > 0)", "text": "Mute and Pause are on the rail"},
+    {"shot": "narrow-chat.png"},
+
+    {"click": ".rail-nav [data-nav=projects]"},
+    {"waitFor": "#view-projects:not([hidden])"},
+    {"wait": 600},
+    {"assert": "location.hash === '#/projects' && document.activeElement.id === 'h-projects' && document.querySelector('.rail-nav [data-nav=projects]').getAttribute('aria-current') === 'page'", "text": "Projects"},
+    {"assert": "document.documentElement.scrollWidth <= innerWidth", "text": "nothing runs off the side"},
+    {"shot": "narrow-projects.png"},
+
+    {"click": ".rail-nav [data-nav=notes]"},
+    {"waitFor": "#view-notes:not([hidden])"},
+    {"wait": 700},
+    {"assert": "location.hash === '#/notes' && document.activeElement.id === 'h-notes' && document.documentElement.scrollWidth <= innerWidth", "text": "Notes"},
+    {"shot": "narrow-notes.png"},
+
+    {"click": ".rail-nav [data-nav=reminders]"},
+    {"waitFor": "#view-reminders:not([hidden])"},
+    {"wait": 600},
+    {"assert": "location.hash === '#/reminders' && document.activeElement.id === 'h-reminders' && document.documentElement.scrollWidth <= innerWidth", "text": "Reminders"},
+    {"shot": "narrow-reminders.png"},
+
+    {"click": ".rail-nav [data-nav=memory]"},
+    {"waitFor": "#view-memory:not([hidden])"},
+    {"wait": 600},
+    {"assert": "location.hash === '#/memory' && document.activeElement.id === 'h-memory' && document.documentElement.scrollWidth <= innerWidth", "text": "Memory"},
+    {"shot": "narrow-memory.png"},
+
+    {"click": ".rail-nav [data-nav=tools]"},
+    {"waitFor": "#view-tools:not([hidden])"},
+    {"waitFor": "#view-tools .area", "timeout": 10000},
+    {"assert": "location.hash === '#/tools' && document.activeElement.id === 'h-tools' && document.documentElement.scrollWidth <= innerWidth", "text": "Tools"},
+    {"shot": "narrow-tools.png"},
+
+    {"click": ".rail-nav [data-nav=settings]"},
+    {"waitFor": "#view-settings:not([hidden])"},
+    {"wait": 700},
+    {"assert": "location.hash.startsWith('#/settings') && document.documentElement.scrollWidth <= innerWidth", "text": "Settings"},
+    {"shot": "narrow-settings.png"},
+
+    {"click": ".rail-nav [data-nav=chat]"},
+    {"waitFor": "#view-chat:not([hidden])"},
+    {"size": [900, 560]},
+    {"wait": 600},
+    {"assert": "getComputedStyle(document.querySelector('#now')).display === 'none'", "text": "under 600 px tall the strip's chip row is hidden"},
+    {"assert": "(() => { const r = document.querySelector('#chat').getBoundingClientRect(); return r.height > 200; })()", "text": "the conversation keeps the room"},
+    {"shot": "narrow-short-chat.png"},
+    {"size": [900, 700]},
+    {"wait": 500},
+    {"assert": "getComputedStyle(document.querySelector('#now')).display !== 'none'", "text": "at 700 px tall the strip is back"}
+  ]
+}

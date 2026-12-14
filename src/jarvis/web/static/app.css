@@ -1,0 +1,284 @@
+/* ==========================================================================
+   Jarvis: the page frame ("The HUD, grown up"). Tokens, reset, base type, the layout (rail, phone header,
+   tab bar, banners, the view frame and header), phases, local mode and reduced motion.
+   Colour rules: cyan is Jarvis's accent and "changed"; amber means local mode only; coral (--danger) means
+   attention (muted, paused, Stop, offline, delete, a timer under 60 s, errors).
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+  /* surfaces */
+  --bg: #05080d; --bg-1: #081018; --bg-2: #0c1620; --bg-3: #112130; --bg-4: #173042;
+  --line: #1a2b39; --line-2: #24404f; --line-3: #2f5a6e;
+  /* text */
+  --text: #e4f2f8; --text-2: #a9c0cc; --text-3: #7f9aa9;
+  /* accent: Jarvis cyan, also "changed" */
+  --accent: #4fd8ff; --accent-2: #9fe9ff; --accent-ink: #02161d;
+  --accent-wash: rgba(79, 216, 255, .09); --accent-wash-2: rgba(79, 216, 255, .16);
+  --accent-line: rgba(79, 216, 255, .4); --accent-glow: rgba(79, 216, 255, .35);
+  /* amber: local mode only */
+  --amber: #ffb35c; --amber-wash: rgba(255, 179, 92, .10); --amber-line: rgba(255, 179, 92, .45);
+  /* coral: attention */
+  --danger: #ff8f80; --danger-2: #ffc8bf; --danger-ink: #2a0703;
+  --danger-wash: rgba(255, 143, 128, .10); --danger-wash-2: rgba(255, 143, 128, .18);
+  --danger-line: rgba(255, 143, 128, .45);
+  /* other signals */
+  --ok: #6fe3b0; --spotify: #1ed760;
+  --mark: rgba(228, 242, 248, .20); --mark-line: rgba(228, 242, 248, .32);
+  --user-bg: #0d2836; --user-line: #1c4a5d;
+  /* the reactor colour ("what is Jarvis"): cyan, amber in local mode, grey offline */
+  --rx: var(--accent); --rx-text: var(--accent-2); --rx-grey: #7b8d98;
+  /* the spacing scale: the only padding, margin and gap values */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  /* radii */
+  --radius-s: 6px; --radius-m: 10px; --radius-l: 14px; --radius-pill: 999px;
+  /* type */
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Roboto", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px; --fs-17: 17px; --fs-20: 20px; --fs-28: 28px;
+  /* elevation */
+  --shadow-2: 0 24px 64px rgba(0, 0, 0, .6), 0 0 0 1px var(--line-2);
+  /* motion */
+  --t-fast: 120ms; --t-med: 200ms; --ease: cubic-bezier(.2, .7, .2, 1);
+  /* live values: the voice level (0..1) and the phone keyboard's height */
+  --level: 0;
+  --kb: 0px;
+  /* layout */
+  --rail-w: 80px; --now-w: 320px; --rx-size: 150px; --tab-h: 64px;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+/* Recolouring is one variable. Offline wins over local: it comes later. */
+body.local { --rx: var(--amber); --rx-text: var(--amber); }
+body.phase-offline { --rx: var(--rx-grey); --rx-text: var(--text-3); }
+
+/* ---------- reset and base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text); font: 400 var(--fs-15)/1.5 var(--font);
+  overflow: hidden; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+a { color: var(--accent-2); }
+h1, h2, h3, p { margin: 0; }
+[hidden] { display: none !important; }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic {
+  width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ic.xs { width: 14px; height: 14px; }
+.ic.sm { width: 16px; height: 16px; }
+.ic.lg { width: 24px; height: 24px; }
+.ic.solid { fill: currentColor; stroke: none; }
+.vh {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  clip-path: inset(50%); white-space: nowrap;
+}
+.tnum { font-variant-numeric: tabular-nums; }
+.eyebrow {
+  font-size: var(--fs-12); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-3); margin: 0;
+}
+
+/* ==========================================================================
+   THE FRAME: rail | main (720 px and wider); phone header / main / tab bar (phone)
+   ========================================================================== */
+.app {
+  display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "rail main"; height: 100vh; height: 100dvh;
+}
+.main-col { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* ---------- the rail ---------- */
+.rail {
+  grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); min-height: 0;
+  padding: var(--space-3) 0; background: var(--bg-1); border-right: 1px solid var(--line);
+}
+.rail-top {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: 64px;
+  padding-bottom: var(--space-3); border-bottom: 1px solid var(--line);
+}
+.rail-brand { width: 44px; height: 44px; display: grid; place-items: center; flex: none; position: relative; }
+.rail-brand .mini-rx { width: 40px; height: 40px; overflow: visible; }
+/* muted or paused also show on the mini reactor: a dot in the attention colour */
+body.muted .rail-brand::after, body.paused .rail-brand::after {
+  content: ""; position: absolute; right: 1px; top: 1px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--bg-1);
+}
+/* the nav spans the rail's whole width, so its scrolling box does not clip the current view's edge bar */
+.rail-nav {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-1); flex: 1; min-height: 0;
+  align-self: stretch; overflow-y: auto; scrollbar-width: none;
+}
+.rail-spacer { flex: 1; }
+.nav-btn {
+  position: relative; width: 68px; min-height: 56px; padding: var(--space-2) 0; border: 0;
+  border-radius: var(--radius-m); background: none; color: var(--text-3); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: var(--space-1); font-size: var(--fs-12); line-height: 1.2;
+  text-decoration: none; flex: none; transition: background var(--t-fast), color var(--t-fast);
+}
+/* hover only where a pointer hovers: on a touch screen a tapped tab would keep it (the More tab after its sheet) */
+@media (hover: hover) {
+  .nav-btn:hover { background: var(--bg-3); color: var(--text); }
+}
+.nav-btn[aria-current="page"] { color: var(--accent-2); background: var(--accent-wash); }
+.nav-btn[aria-current="page"]::before {
+  content: ""; position: absolute; left: -5px; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent-glow);
+}
+.nav-count {
+  position: absolute; top: 2px; left: 41px; min-width: 20px; height: 18px; padding: 0 var(--space-1);
+  border-radius: var(--radius-pill); background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text-2);
+  font-size: var(--fs-12); font-weight: 600; line-height: 16px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.nav-count.live { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+/* ---------- the phone header (under 720 px only) ---------- */
+.phone-head { display: none; }
+.phone-status { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.phone-status strong {
+  font: 600 var(--fs-15)/1.25 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.phone-mode {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-12);
+  font-weight: 600; color: var(--rx-text); white-space: nowrap;
+}
+.phone-mode .ic { vertical-align: -2px; margin-right: var(--space-1); }
+.phone-mode .flag { color: var(--danger); }
+.phone-mode .mode-proj { display: none; color: var(--text-2); }
+body.kb .phone-mode .mode-proj { display: inline; }
+@media (max-height: 599px) {
+  .phone-mode .mode-proj { display: inline; }
+}
+
+/* ---------- the tab bar (under 720 px only) ---------- */
+.tabbar {
+  grid-area: tabs; display: none; justify-content: space-around; align-items: stretch;
+  height: calc(var(--tab-h) + var(--safe-b)); padding: 0 var(--space-1) var(--safe-b); background: var(--bg-1);
+  border-top: 1px solid var(--line); position: relative; z-index: 2;
+}
+.tabbar .nav-btn { flex: 1; width: auto; min-height: var(--tab-h); border-radius: 0; padding-top: var(--space-2); }
+.tabbar .nav-btn[aria-current="page"] { background: none; }
+.tabbar .nav-btn[aria-current="page"]::before {
+  left: 28%; right: 28%; top: 0; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px;
+}
+.tabbar .nav-count { left: calc(50% + 4px); }
+
+/* ==========================================================================
+   BANNERS: the startup error, the offline bar, the update bar
+   ========================================================================== */
+.banners { flex: none; display: flex; flex-direction: column; }
+.startup-error {
+  display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5);
+  background: linear-gradient(90deg, var(--danger-wash-2), var(--danger-wash)); color: var(--danger-2);
+  border-bottom: 1px solid var(--danger-line); border-left: 3px solid var(--danger);
+}
+.startup-error .ic { color: var(--danger); }
+.startup-error strong { color: var(--text); font-weight: 600; }
+.offline-bar, .update-bar {
+  display: none; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-2) var(--space-5);
+  font-size: var(--fs-15); flex: none;
+}
+.offline-bar {
+  background: linear-gradient(90deg, var(--danger-wash-2), var(--danger-wash)); border-bottom: 1px solid var(--danger-line);
+  color: var(--danger-2);
+}
+.offline-bar .ic { color: var(--danger); }
+.offline-bar > span, .update-bar > span { margin-right: auto; min-width: 0; }
+body.phase-offline .offline-bar { display: flex; }
+.update-bar {
+  display: flex; background: linear-gradient(90deg, var(--accent-wash-2), var(--accent-wash));
+  border-bottom: 1px solid var(--accent-line); color: var(--accent-2);
+}
+
+/* ==========================================================================
+   VIEWS: one section each; the registry builds the header and body inside
+   ========================================================================== */
+.views { flex: 1; position: relative; min-width: 0; min-height: 0; }
+.view { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+.view-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title actions" "sub actions";
+  align-items: center; column-gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--line); flex: none;
+}
+.view-head h1 {
+  grid-area: title; align-self: end; justify-self: start; max-width: 100%; min-width: 0; font: 600 var(--fs-20)/1.25 var(--font-display);
+  letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.view-head h1:focus { outline: none; }
+.view-head h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.view-sub {
+  grid-area: sub; align-self: start; min-width: 0; color: var(--text-3); font-size: var(--fs-13);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.view-sub:empty { display: none; }
+.view-head:has(> .view-sub:empty) > h1 { grid-row: 1 / span 2; align-self: center; }
+.view-actions { grid-area: actions; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.view-actions:empty { display: none; }
+.view-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); scroll-padding: var(--space-5); }
+
+/* ==========================================================================
+   PHASES: connecting and starting show the boot panel in place of the conversation
+   ========================================================================== */
+.boot { display: none; }
+body.phase-connecting .boot, body.phase-starting .boot {
+  grid-area: main; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--space-2); padding: var(--space-6) var(--space-5); text-align: center; min-height: 0;
+}
+.boot strong { font: 600 var(--fs-20)/1.3 var(--font-display); }
+.boot span { color: var(--text-2); font-size: var(--fs-14); min-height: 1.5em; }
+.boot .boot-spin { color: var(--rx); animation: boot-spin 1.2s linear infinite; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+body.phase-connecting #view-chat > .view-body, body.phase-starting #view-chat > .view-body { display: none; }
+
+/* ==========================================================================
+   THE PHONE (under 720 px): the rail becomes the phone header, a tab bar sits at the bottom
+   ========================================================================== */
+@media (max-width: 719px) {
+  :root { --rail-w: 0px; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "head" "main" "tabs"; }
+  .rail { display: none; }
+  .phone-head {
+    grid-area: head; display: flex; align-items: center; gap: var(--space-3); min-height: 56px;
+    padding: calc(var(--space-1) + var(--safe-t)) var(--space-2) var(--space-1) var(--space-4);
+    background: var(--bg-1); border-bottom: 1px solid var(--line);
+  }
+  .phone-head .rail-brand, .phone-head .mini-rx { width: 36px; height: 36px; }
+  .tabbar { display: flex; }
+  .view-head { min-height: 52px; padding: var(--space-2) var(--space-4); }
+  .view-head h1 { font-size: var(--fs-17); }
+  .view-sub { font-size: var(--fs-12); }
+  .view-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .view-body { padding: var(--space-4); scroll-padding: var(--space-4); }
+  .offline-bar, .update-bar, .startup-error { padding: var(--space-2) var(--space-4); font-size: var(--fs-14); }
+  /* typing on the phone: the keyboard takes the tab bar's room */
+  body.kb .tabbar { display: none; }
+}
+@media (max-width: 719px) and (max-height: 599px) {
+  :root { --tab-h: 56px; }
+  .phone-head { min-height: 52px; gap: var(--space-2); }
+  .phone-head .rail-brand, .phone-head .mini-rx { width: 32px; height: 32px; }
+  .tabbar .nav-btn { padding-top: var(--space-1); }
+  .view-sub { display: none; }
+  .view-head > h1 { grid-row: 1 / span 2; align-self: center; } /* no subtitle: the title centres on the buttons */
+}
+
+/* ==========================================================================
+   REDUCED MOTION: every animation and transition effectively off (reactor.css keeps each state readable)
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important; scroll-behavior: auto !important;
+  }
+}

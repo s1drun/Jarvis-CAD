@@ -1,0 +1,569 @@
+{
+ "steps": [
+  {
+   "size": [
+    1100,
+    760
+   ]
+  },
+  {
+   "goto": "/#/projects"
+  },
+  {
+   "waitFor": "#view-projects .row",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .rows > li\").length === 5",
+   "text": "the five demo projects are listed"
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .view-sub\").textContent === \"5 projects \u00b7 none open\"",
+   "text": "the summary says none open"
+  },
+  {
+   "assert": "document.querySelector(\"#rail [data-count-for=projects], [data-count-for=projects]\").textContent === \"5\"",
+   "text": "the rail badge counts the projects"
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .row-meta\").textContent.startsWith(\"Used \")",
+   "text": "a row shows when it was used"
+  },
+  {
+   "shot": "projects-list.png"
+  },
+  {
+   "click": "#view-projects .pj-new"
+  },
+  {
+   "waitFor": ".dlg-projects input",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.activeElement === document.querySelector(\".dlg-projects input\")",
+   "text": "focus starts in the name field"
+  },
+  {
+   "key": "Escape"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "click": "#view-projects .pj-new"
+  },
+  {
+   "waitFor": ".dlg-projects input",
+   "timeout": 5000
+  },
+  {
+   "type": ".dlg-projects input",
+   "text": "demo one"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "waitFor": "#view-projects [data-project=\"demo one\"]",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"demo one\"]').getAttribute(\"aria-current\") === \"true\"",
+   "text": "the new project is open"
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .view-sub\").textContent.includes(\"demo one is open\")",
+   "text": "the summary names the open project"
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .rows > li\").length === 6",
+   "text": "six rows now"
+  },
+  {
+   "assert": "[...document.querySelectorAll(\"#toasts .toast\")].length > 0",
+   "text": "a toast says what Jarvis said"
+  },
+  {
+   "click": "#view-projects .pj-new"
+  },
+  {
+   "waitFor": ".dlg-projects input",
+   "timeout": 5000
+  },
+  {
+   "type": ".dlg-projects input",
+   "text": "Forty char project name aaaaaaaaaaaaaaaa"
+  },
+  {
+   "assert": "document.querySelector(\".dlg-projects input\").value.length === 40",
+   "text": "40 characters fit"
+  },
+  {
+   "assert": "document.querySelector(\".dlg-projects .field-hint\").textContent.includes(\"40/40\")",
+   "text": "the counter reads 40/40"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "waitFor": "#view-projects [data-project=\"Forty char project name aaaaaaaaaaaaaaaa\"]",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .rows > li\").length === 7",
+   "text": "seven rows now"
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"demo one\"]').getAttribute(\"aria-current\") !== \"true\"",
+   "text": "only one project is open at a time"
+  },
+  {
+   "shot": "projects-long-name.png"
+  },
+  {
+   "click": "#view-projects [data-project=\"Forty char project name aaaaaaaaaaaaaaaa\"] .pj-open"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .view-sub\").textContent.endsWith(\"none open\")",
+   "text": "Close closes the project"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo one\"] .pj-open"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"demo one\"]').getAttribute(\"aria-current\") === \"true\"",
+   "text": "Open opens it"
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"demo one\"] .pj-open').textContent === \"Close\"",
+   "text": "the open row offers Close"
+  },
+  {
+   "shot": "projects-open.png"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo one\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "assert": "[...document.querySelectorAll(\".menu [role=menuitem]\")].map(b=>b.textContent).join(\"|\") === \"Close the project|Go to its chat|Show its notes|Rename|Delete\u2026\"",
+   "text": "the menu of an open project"
+  },
+  {
+   "shot": "projects-menu.png"
+  },
+  {
+   "key": "Escape"
+  },
+  {
+   "wait": 200
+  },
+  {
+   "assert": "document.activeElement === document.querySelector('#view-projects [data-project=\"demo one\"] .icon-btn')",
+   "text": "Escape returns focus to the menu button"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo one\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(4)"
+  },
+  {
+   "waitFor": "#view-projects [data-project=\"demo one\"] .pj-edit input",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.activeElement === document.querySelector('#view-projects [data-project=\"demo one\"] .pj-edit input')",
+   "text": "the rename field takes focus"
+  },
+  {
+   "assert": "document.activeElement.maxLength === 40",
+   "text": "the rename field allows 40 characters"
+  },
+  {
+   "key": "Escape"
+  },
+  {
+   "wait": 200
+  },
+  {
+   "assert": "!document.querySelector('#view-projects [data-project=\"demo one\"] .pj-edit input')",
+   "text": "Escape cancels the edit"
+  },
+  {
+   "assert": "document.activeElement === document.querySelector('#view-projects [data-project=\"demo one\"] .icon-btn')",
+   "text": "focus returns to the row's menu button"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo one\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(4)"
+  },
+  {
+   "waitFor": "#view-projects [data-project=\"demo one\"] .pj-edit input",
+   "timeout": 5000
+  },
+  {
+   "eval": "document.activeElement.select()"
+  },
+  {
+   "type": "#view-projects [data-project=\"demo one\"] .pj-edit input",
+   "text": "demo two"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "waitFor": "#view-projects [data-project=\"demo two\"]",
+   "timeout": 5000
+  },
+  {
+   "assert": "!document.querySelector('#view-projects [data-project=\"demo one\"]')",
+   "text": "the old name is gone"
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"demo two\"]').getAttribute(\"aria-current\") === \"true\"",
+   "text": "the renamed project is still the open one"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.activeElement === document.querySelector('#view-projects [data-project=\"demo two\"] .icon-btn')",
+   "text": "focus lands on the renamed row"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo two\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(3)"
+  },
+  {
+   "wait": 500
+  },
+  {
+   "assert": "location.hash === \"#/notes/demo%20two\"",
+   "text": "Show its notes goes to #/notes/<name>"
+  },
+  {
+   "goto": "/#/projects"
+  },
+  {
+   "waitFor": "#view-projects .row",
+   "timeout": 5000
+  },
+  {
+   "type": "#view-projects .search input",
+   "text": "demo"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .rows > li\").length === 1",
+   "text": "the search keeps only the matching row"
+  },
+  {
+   "type": "#view-projects .search input",
+   "text": " zzz"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .pj-nomatch\").textContent.startsWith(\"No project matches\")",
+   "text": "no match says so"
+  },
+  {
+   "shot": "projects-search.png"
+  },
+  {
+   "key": "Escape"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .rows > li\").length === 7",
+   "text": "Escape clears the search"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo two\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(5)"
+  },
+  {
+   "waitFor": "#dlg-confirm[open]",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.querySelector(\"#confirm-title\").textContent === \"Delete demo two?\"",
+   "text": "the confirm names the project"
+  },
+  {
+   "assert": "document.querySelector(\"#confirm-text\").textContent.includes(\"It is open: Jarvis closes it first.\")",
+   "text": "it says the open project is closed first"
+  },
+  {
+   "assert": "document.querySelector(\"#confirm-text\").textContent.includes(\"Recycle Bin\") && document.querySelector(\"#confirm-text\").textContent.includes(\"CAD folder in Documents is not touched\")",
+   "text": "it names the Recycle Bin and what is kept"
+  },
+  {
+   "shot": "projects-delete.png"
+  },
+  {
+   "click": "#confirm-no"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "assert": "!!document.querySelector('#view-projects [data-project=\"demo two\"]')",
+   "text": "Cancel keeps the project"
+  },
+  {
+   "click": "#view-projects [data-project=\"demo two\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(5)"
+  },
+  {
+   "waitFor": "#dlg-confirm[open]",
+   "timeout": 5000
+  },
+  {
+   "click": "#confirm-yes"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "!document.querySelector('#view-projects [data-project=\"demo two\"]')",
+   "text": "demo two is gone from the list"
+  },
+  {
+   "assert": "fetch('/demo/bin').then((r) => r.text()).then((t) => t.split('\\n').includes('demo two'))",
+   "text": "the demo's bin folder received demo two"
+  },
+  {
+   "click": "#view-projects [data-project=\"Forty char project name aaaaaaaaaaaaaaaa\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(5)"
+  },
+  {
+   "waitFor": "#dlg-confirm[open]",
+   "timeout": 5000
+  },
+  {
+   "click": "#confirm-yes"
+  },
+  {
+   "wait": 900
+  },
+  {
+   "assert": "!document.querySelector('#view-projects [data-project=\"Forty char project name aaaaaaaaaaaaaaaa\"]')",
+   "text": "Forty char project name aaaaaaaaaaaaaaaa is gone from the list"
+  },
+  {
+   "assert": "[...document.querySelectorAll(\"#toasts .toast\")].some(t=>t.textContent.endsWith(\"is in the Recycle Bin.\"))",
+   "text": "the toast says it is in the Recycle Bin"
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .rows > li\").length === 5",
+   "text": "back to the five demo projects"
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .view-sub\").textContent === \"5 projects \u00b7 none open\"",
+   "text": "nothing is open any more"
+  },
+  {
+   "click": "#view-projects [data-project=\"gearbox\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(2)"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "location.hash === \"#/chat\"",
+   "text": "Go to its chat opens the project and goes to Chat"
+  },
+  {
+   "goto": "/#/projects"
+  },
+  {
+   "waitFor": "#view-projects .row",
+   "timeout": 5000
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"gearbox\"]').getAttribute(\"aria-current\") === \"true\"",
+   "text": "gearbox is now open"
+  },
+  {
+   "click": "#view-projects [data-project=\"gearbox\"] .pj-open"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .view-sub\").textContent === \"5 projects \u00b7 none open\"",
+   "text": "closed again"
+  },
+  {
+   "size": [
+    390,
+    844
+   ],
+   "mobile": true,
+   "scale": 2
+  },
+  {
+   "goto": "/#/projects"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "shot": "projects-phone.png"
+  },
+  {
+   "assert": "getComputedStyle(document.querySelector(\"#view-projects .pj-open\")).display === \"none\"",
+   "text": "the Open button is hidden on the phone"
+  },
+  {
+   "assert": "[...document.querySelectorAll(\"#view-projects .row .icon-btn\")].every(b=>b.getBoundingClientRect().width>=44 && b.getBoundingClientRect().height>=44)",
+   "text": "menu buttons are at least 44 px"
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .pj-new\").getBoundingClientRect().height>=44",
+   "text": "New project is at least 44 px tall"
+  },
+  {
+   "click": "#view-projects [data-project=\"gearbox\"] .row-main"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.querySelector('#view-projects [data-project=\"gearbox\"]').getAttribute(\"aria-current\") === \"true\"",
+   "text": "a tap on a row opens the project"
+  },
+  {
+   "click": "#view-projects [data-project=\"gearbox\"] .icon-btn"
+  },
+  {
+   "waitFor": ".menu",
+   "timeout": 5000
+  },
+  {
+   "click": ".menu [role=\"menuitem\"]:nth-of-type(1)"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "assert": "document.querySelector(\"#view-projects .view-sub\").textContent === \"5 projects \u00b7 none open\"",
+   "text": "Close the project in the menu closes it"
+  },
+  {
+   "size": [
+    380,
+    520
+   ],
+   "mobile": true,
+   "scale": 1
+  },
+  {
+   "goto": "/#/projects"
+  },
+  {
+   "wait": 600
+  },
+  {
+   "shot": "projects-smallest.png"
+  },
+  {
+   "assert": "document.querySelectorAll(\"#view-projects .row\")[0].getBoundingClientRect().top < 200",
+   "text": "the first project shows at 380x520"
+  },
+  {
+   "size": [
+    1100,
+    760
+   ],
+   "mobile": false,
+   "scale": 1
+  },
+  {
+   "goto": "/#/projects"
+  },
+  {
+   "waitFor": "#view-projects .row",
+   "timeout": 5000
+  },
+  {
+   "eval": "document.querySelector('#view-projects [data-project=\"gearbox\"] .pj-open').focus()"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.activeElement && document.activeElement.closest('[data-project=\"gearbox\"]') && document.activeElement.textContent === 'Close'",
+   "text": "focus stays on the row's Close button after a keyboard Open"
+  },
+  {
+   "key": "Enter"
+  },
+  {
+   "wait": 700
+  },
+  {
+   "assert": "document.activeElement && document.activeElement.closest('[data-project=\"gearbox\"]') && document.activeElement.textContent === 'Open'",
+   "text": "focus stays on the row's Open button after a keyboard Close"
+  }
+ ]
+}

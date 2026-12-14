@@ -1,0 +1,52 @@
+[
+ {
+  "id": "1:2888:0",
+  "code": "7820083-1",
+  "name": "Kaubajaam",
+  "lat": 58.36972,
+  "lon": 26.70746,
+  "locationType": 0,
+  "interchangePriority": null,
+  "desc": "null"
+ },
+ {
+  "id": "1:3057:0",
+  "code": "7820275-1",
+  "name": "Tartu Näitused",
+  "lat": 58.38885,
+  "lon": 26.69439,
+  "locationType": 0,
+  "interchangePriority": null,
+  "desc": "null"
+ },
+ {
+  "id": "1:2990:0",
+  "code": "7820197-1",
+  "name": "Raeplats",
+  "lat": 58.37975,
+  "lon": 26.72577,
+  "locationType": 0,
+  "interchangePriority": null,
+  "desc": "null"
+ },
+ {
+  "id": "1:2989:0",
+  "code": "7820196-1",
+  "name": "Raeplats",
+  "lat": 58.38135,
+  "lon": 26.7247,
+  "locationType": 0,
+  "interchangePriority": null,
+  "desc": "null"
+ },
+ {
+  "id": "1:3056:0",
+  "code": "7820274-1",
+  "name": "Tartu Näitused",
+  "lat": 58.38914,
+  "lon": 26.69443,
+  "locationType": 0,
+  "interchangePriority": null,
+  "desc": "null"
+ }
+]

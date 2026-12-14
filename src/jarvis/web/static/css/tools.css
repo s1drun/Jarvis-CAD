@@ -1,0 +1,236 @@
+/* The Tools & skills view's own rules: every selector names #view-tools or .dlg-tools. */
+
+/* ---------- the page: notices on top, then Tools (own, then built in) beside Skills ---------- */
+#view-tools .tools-wrap { max-width: 1180px; margin: 0 auto; }
+#view-tools .tools-top { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-5); }
+#view-tools .addon-note {
+  display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-m); border: 1px solid var(--line-2); background: var(--bg-1); color: var(--text-2); font-size: var(--fs-14);
+}
+#view-tools .addon-note .ic { color: var(--accent-2); margin-top: 2px; flex: none; }
+#view-tools .addon-note.access .ic { color: var(--text-3); }
+#view-tools .addon-note.attn { border-color: var(--danger-line); background: var(--danger-wash); color: var(--text); }
+#view-tools .addon-note.attn .ic { color: var(--danger); }
+#view-tools .rule-line { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-14); }
+#view-tools .rule-line .ic { color: var(--accent-2); margin-top: 2px; flex: none; }
+#view-tools .ts-tabs { display: none; }
+#view-tools .tools-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+#view-tools .tcol { min-width: 0; }
+#view-tools .col-head { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; margin: 0 0 var(--space-3); }
+#view-tools .col-title { display: flex; align-items: center; gap: var(--space-2); margin: 0 auto 0 0; font: 600 var(--fs-20)/1.3 var(--font-display); }
+#view-tools .col-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+#view-tools .col-sub { color: var(--text-2); font-size: var(--fs-14); margin: 0 0 var(--space-3); }
+#view-tools .sub-title { margin: 0 0 var(--space-2); font-size: var(--fs-14); font-weight: 600; color: var(--text-2); }
+#view-tools .deleted-items { margin-top: var(--space-4); }
+#view-tools .own-empty { color: var(--text-3); font-size: var(--fs-14); padding: var(--space-3) var(--space-4); border: 1px dashed var(--line-2); border-radius: var(--radius-m); }
+
+/* the real folder, copyable */
+#view-tools .folder-line { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); min-width: 0; color: var(--text-3); }
+#view-tools .folder-line .fl-ic { flex: none; }
+#view-tools .fl-path {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-12);
+  color: var(--text-2); user-select: all;
+}
+#view-tools .folder-line .icon-btn { width: 32px; height: 32px; }
+#view-tools .folder-line .btn { flex: none; }
+
+/* one own tool or skill */
+#view-tools .own-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+#view-tools .own-row {
+  display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-m); border: 1px solid var(--line); background: var(--bg-1); transition: border-color var(--t-fast);
+}
+#view-tools .own-row:hover { border-color: var(--line-2); }
+#view-tools .or-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+#view-tools .or-top { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+#view-tools .or-id { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+#view-tools .or-name { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+#view-tools code.or-name { font-family: var(--mono); font-size: var(--fs-14); }
+#view-tools .or-called { font-family: var(--mono); font-size: var(--fs-12); color: var(--text-3); overflow-wrap: anywhere; }
+#view-tools .or-top .tag { flex: none; }
+#view-tools .or-desc { color: var(--text-2); font-size: var(--fs-14); line-height: 1.4; }
+#view-tools .or-problem, #view-tools .or-warn { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--danger); font-size: var(--fs-13); }
+#view-tools .or-problem .ic, #view-tools .or-warn .ic { margin-top: 2px; }
+#view-tools .or-asked { color: var(--text-3); font-size: var(--fs-13); font-style: italic; }
+#view-tools .own-row.st-off .or-name, #view-tools .own-row.st-off .or-desc { color: var(--text-3); }
+#view-tools .own-row .row-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+#view-tools .tag.state .dot, .dlg-tools .tag.state .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
+
+/* the built-in tools, under the own ones */
+#view-tools .tools-builtin { margin-top: var(--space-5); }
+#view-tools .sec-title { margin: 0 0 var(--space-2); font: 600 var(--fs-15)/1.3 var(--font-display); color: var(--text-2); }
+#view-tools .lockline { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-12); color: var(--text-3); margin: 0 0 var(--space-3); }
+#view-tools .lockline .ic { flex: none; }
+#view-tools .area { border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--bg-1); }
+#view-tools .area + .area { margin-top: var(--space-2); }
+#view-tools .area-head {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 48px; padding: 0 var(--space-3) 0 var(--space-4);
+  border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; border-radius: var(--radius-m);
+}
+#view-tools .area-head:hover { background: var(--bg-2); }
+#view-tools .area-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view-tools .area-ic { width: 32px; height: 32px; border-radius: var(--radius-s); background: var(--bg-3); color: var(--text-2); display: grid; place-items: center; flex: none; }
+#view-tools .area-name { font-weight: 600; margin-right: auto; }
+#view-tools .area-head .chev { color: var(--text-3); transition: transform var(--t-med); }
+#view-tools .area-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
+#view-tools .tool-list { list-style: none; margin: 0; padding: 0 var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+#view-tools .tool-list[hidden] { display: none; }
+#view-tools .tool-row {
+  display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3);
+  font-size: var(--fs-14); padding-top: var(--space-2); border-top: 1px solid var(--line);
+}
+#view-tools .tool-name { font-family: var(--mono); color: var(--text); font-size: var(--fs-13); overflow-wrap: anywhere; }
+#view-tools .tool-sum { color: var(--text-2); }
+#view-tools .tool-row .tag { align-self: center; }
+body.local #view-tools .tool-row.claude-only .tool-name, body.local #view-tools .tool-row.claude-only .tool-sum { color: var(--text-3); }
+#view-tools .tools-fail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--danger-line); border-radius: var(--radius-m); background: var(--danger-wash); }
+#view-tools .tools-fail p { margin: 0; }
+
+/* ---------- the opened item: the whole file beside what Jarvis sees ---------- */
+.dlg-tools.modal { width: min(1120px, calc(100vw - 48px)); }
+.dlg-tools .ed-head { display: flex; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; font: 600 var(--fs-17)/1.3 var(--font-display); }
+.dlg-tools .ed-head #ed-title { overflow-wrap: break-word; }
+.dlg-tools #ed-title:focus { outline: none; }
+.dlg-tools #ed-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dlg-tools .modal-head h2.ed-head { margin-right: 0; }
+.dlg-tools .ed-chip { margin-right: auto; display: flex; }
+.dlg-tools .ed-notes { display: flex; flex-direction: column; gap: var(--space-2); }
+.dlg-tools .ed-note {
+  display: flex; align-items: flex-start; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m); border: 1px solid var(--line-2); background: var(--bg-1); color: var(--text-2); font-size: var(--fs-14);
+}
+.dlg-tools .ed-note .ic { color: var(--accent-2); flex: none; margin-top: 0.2em; }
+.dlg-tools .ed-note.attn { border-color: var(--danger-line); background: var(--danger-wash); color: var(--text); }
+.dlg-tools .ed-note.attn .ic { color: var(--danger); }
+.dlg-tools .ed-note > span { flex: 1 1 14em; min-width: 0; } /* the text wraps beside the icon; a button after it drops to its own row when the text has no room */
+.dlg-tools .ed-note .btn { margin-left: auto; flex: none; align-self: center; }
+.dlg-tools .ed-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-5); align-items: start; }
+.dlg-tools .ed-main { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.dlg-tools .ed-name .input { max-width: 420px; }
+
+/* the code box: line numbers beside a box that never wraps, so each number stays on its line */
+.dlg-tools .code {
+  display: flex; border: 1px solid var(--line-2); border-radius: var(--radius-m); background: var(--bg); overflow: hidden;
+  transition: border-color var(--t-fast), box-shadow var(--t-fast);
+}
+.dlg-tools .code:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash-2); }
+.dlg-tools .gutter-cell { position: relative; flex: none; background: var(--bg-1); border-right: 1px solid var(--line); }
+.dlg-tools .gutter {
+  position: absolute; inset: 0; margin: 0; overflow: hidden; padding: var(--space-2) var(--space-3) var(--space-6);
+  text-align: right; color: var(--text-3); font: 13px/20px var(--mono); user-select: none; white-space: pre;
+}
+.dlg-tools .code-box {
+  flex: 1; min-width: 0; display: block; height: min(52vh, 520px); min-height: 160px; margin: 0; padding: var(--space-2) var(--space-3);
+  border: 0; outline: none; resize: vertical; background: transparent; color: var(--text); font: 13px/20px var(--mono);
+  white-space: pre; overflow: auto; tab-size: 4;
+}
+.dlg-tools .code-box:focus-visible { outline: none; }
+.dlg-tools .code-box[readonly] { color: var(--text-2); }
+.dlg-tools .gutter .wide { color: var(--danger); font-weight: 700; }
+.dlg-tools .gutter .wide::before { content: "›"; }
+/* by the box: lines wider than it, or a file Jarvis can't show as it is (coral: attention) */
+.dlg-tools .box-note {
+  display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m); font-size: var(--fs-13);
+}
+.dlg-tools .box-note[hidden] { display: none; }
+.dlg-tools .box-note.attn { border: 1px solid var(--danger-line); background: var(--danger-wash); color: var(--text); }
+.dlg-tools .box-note.attn .ic { color: var(--danger); margin-top: 2px; flex: none; }
+
+/* what Jarvis sees (read only, from the saved text) */
+.dlg-tools .ed-sees {
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-m);
+  border: 1px solid var(--line); background: var(--bg-1); min-width: 0;
+}
+.dlg-tools .sees-title { display: flex; align-items: center; gap: var(--space-2); font: 600 var(--fs-15)/1.3 var(--font-display); }
+.dlg-tools .sees-title .ic { color: var(--accent-2); }
+.dlg-tools .sees-none, .dlg-tools .sees-stale { color: var(--text-3); font-size: var(--fs-13); display: flex; gap: var(--space-2); align-items: flex-start; }
+.dlg-tools .sees-stale .ic { margin-top: 2px; }
+.dlg-tools .sees-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; font-size: var(--fs-14); }
+.dlg-tools .sees-list dt { font-size: var(--fs-12); font-weight: 600; color: var(--text-3); margin-top: var(--space-2); }
+.dlg-tools .sees-list dt:first-child { margin-top: 0; }
+.dlg-tools .sees-list dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.dlg-tools .sees-list code { font-family: var(--mono); font-size: var(--fs-13); color: var(--accent-2); }
+.dlg-tools .sees-params { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.dlg-tools .sees-params li { display: flex; flex-direction: column; gap: 2px; padding-left: var(--space-2); border-left: 2px solid var(--line-2); }
+.dlg-tools .sp-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
+.dlg-tools .sp-type, .dlg-tools .sp-req { font-size: var(--fs-12); color: var(--text-3); }
+.dlg-tools .sp-desc { color: var(--text-2); font-size: var(--fs-13); }
+.dlg-tools .sp-enum { color: var(--text-3); font-size: var(--fs-12); }
+.dlg-tools .sp-none { color: var(--text-3); }
+.dlg-tools .sees-raw summary, .dlg-tools .ed-test summary {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 36px; cursor: pointer; color: var(--text-2); font-size: var(--fs-13); font-weight: 600;
+}
+.dlg-tools .sees-raw summary:hover, .dlg-tools .ed-test summary:hover { color: var(--text); }
+.dlg-tools .raw {
+  margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); max-height: 240px; overflow: auto; border-radius: var(--radius-s);
+  border: 1px solid var(--line); background: var(--bg); font: var(--fs-12)/1.5 var(--mono); color: var(--text-2);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.dlg-tools .sees-issues h4, .dlg-tools .ed-result h4 { margin: 0 0 var(--space-1); font-size: var(--fs-12); font-weight: 600; color: var(--text-3); }
+.dlg-tools .sees-issues ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.dlg-tools .sees-issues li { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--danger); font-size: var(--fs-13); }
+.dlg-tools .sees-issues li .ic { margin-top: 2px; }
+
+/* the test run: the saved file, once, with a few arguments */
+.dlg-tools .ed-test { border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--bg-1); padding: 0 var(--space-3); }
+.dlg-tools .ed-test[open] { padding-bottom: var(--space-3); }
+.dlg-tools summary { list-style: none; }
+.dlg-tools summary::-webkit-details-marker { display: none; }
+.dlg-tools summary .chev { color: var(--text-3); transition: transform var(--t-med); }
+.dlg-tools details[open] > summary .chev { transform: rotate(90deg); }
+.dlg-tools .ed-test summary .hint { margin-left: auto; font-weight: 400; }
+.dlg-tools .test-in { display: flex; flex-direction: column; gap: var(--space-2); }
+.dlg-tools .args { min-height: 64px; font-size: var(--fs-13); }
+.dlg-tools .test-foot { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.dlg-tools .ed-result { display: flex; flex-direction: column; gap: var(--space-2); }
+.dlg-tools .res-head { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--fs-14); }
+.dlg-tools .res-head.ok .ic { color: var(--ok); }
+.dlg-tools .res-head.fail .ic { color: var(--danger); }
+.dlg-tools .ed-result .raw { margin: 0; }
+
+/* the foot: Delete, the coral shield line, then the actions; the reason a button is off under them */
+.dlg-tools .modal-foot { flex-wrap: wrap; }
+.dlg-tools .runs-here { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-13); color: var(--text-2); }
+.dlg-tools .runs-here .ic { color: var(--danger); }
+.dlg-tools .grow { flex: 1; }
+.dlg-tools .foot-msgs { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); text-align: right; }
+.dlg-tools .foot-msgs:has(> .form-error:empty):has(> .why[hidden]) { display: none; }
+.dlg-tools .why { font-size: var(--fs-13); }
+.dlg-tools .btn:disabled { cursor: not-allowed; }
+
+@media (max-width: 1039px) {
+  #view-tools .tools-cols { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .dlg-tools .ed-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 719px) {
+  #view-tools .ts-tabs { display: flex; margin: 0 0 var(--space-4); }
+  #view-tools .ts-tabs button { flex: 1; justify-content: center; min-height: 44px; font-size: var(--fs-15); }
+  #view-tools .tools-wrap[data-tab="tools"] .tcol[data-col="skills"], #view-tools .tools-wrap[data-tab="skills"] .tcol[data-col="tools"] { display: none; }
+  #view-tools .col-head { flex-wrap: wrap; justify-content: flex-end; }
+  #view-tools .col-title { display: none; } /* the tab above already says Tools or Skills, with the count */
+  #view-tools .col-head .btn { min-height: 44px; }
+  #view-tools .folder-line { flex-wrap: wrap; }
+  #view-tools .folder-line .fl-path { flex-basis: calc(100% - 28px); white-space: normal; overflow-wrap: anywhere; }
+  #view-tools .folder-line .icon-btn { width: 44px; height: 44px; margin-left: auto; }
+  #view-tools .folder-line .btn { min-height: 44px; }
+  #view-tools .own-row { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+  #view-tools .own-row .row-actions { justify-content: flex-end; }
+  #view-tools .own-row .row-actions .btn { min-height: 44px; }
+  .dlg-tools.modal { width: 100vw; }
+  .dlg-tools .modal-head { flex-wrap: wrap; }
+  .dlg-tools .modal-head h2.ed-head { flex: 1 1 0; }
+  .dlg-tools .ed-chip { order: 3; flex-basis: 100%; }
+  #view-tools .view-sub { white-space: normal; }
+  .dlg-tools .code-box { height: 46dvh; }
+  .dlg-tools .runs-here { order: -1; flex-basis: 100%; }
+  .dlg-tools .grow { display: none; }
+  .dlg-tools .modal-foot .btn { flex: 1 1 auto; min-height: 44px; }
+  .dlg-tools .foot-msgs { align-items: flex-start; text-align: left; }
+  .dlg-tools .sees-raw summary, .dlg-tools .ed-test summary { min-height: 44px; }
+  #view-tools .tool-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  #view-tools .tool-row .tag { justify-self: start; }
+  #view-tools .area-head { min-height: 48px; }
+  #view-tools .tools-fail .btn { min-height: 44px; }
+}

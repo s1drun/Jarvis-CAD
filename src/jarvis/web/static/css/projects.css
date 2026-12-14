@@ -1,0 +1,46 @@
+/* The Projects view's own rules: every selector names #view-projects or .dlg-projects. */
+#view-projects .wrap { max-width: 880px; margin: 0 auto; }
+#view-projects .row-ic {
+  width: 40px; height: 40px; border-radius: var(--radius-m); background: var(--bg-3); color: var(--text-2);
+  display: grid; place-items: center; flex: none;
+}
+#view-projects .row.current .row-ic { background: var(--accent-wash-2); color: var(--accent-2); }
+#view-projects .row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+#view-projects .row-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-weight: 600; font-size: var(--fs-15); }
+#view-projects .pj-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-projects .row-title .tag { flex: none; }
+#view-projects .row-meta { font-size: var(--fs-13); color: var(--text-3); display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+#view-projects .row-meta b { color: var(--text-2); font-weight: 600; }
+#view-projects .row-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+#view-projects .row.editing { border-color: var(--accent-line); }
+
+/* the rename field takes the name's place */
+#view-projects .pj-edit { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+#view-projects .pj-edit-line { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+#view-projects .pj-edit-line .input { flex: 1 1 160px; max-width: 320px; min-width: 0; min-height: 34px; padding-top: var(--space-1); padding-bottom: var(--space-1); }
+
+#view-projects .pj-nomatch { margin: var(--space-4) 0 0; color: var(--text-3); text-align: center; }
+#view-projects .foot-hint { margin: var(--space-4) 0 0; color: var(--text-3); font-size: var(--fs-14); display: flex; gap: var(--space-2); align-items: center; }
+#view-projects .foot-hint .ic { flex: none; }
+#view-projects .empty .say { color: var(--text-3); font-size: var(--fs-14); }
+
+.dlg-projects .modal-body { min-width: min(420px, calc(100vw - var(--space-6))); }
+
+/* the phone: the field gets its own full-width line under the title, and a tap on a row opens it */
+@media (max-width: 719px) {
+  #view-projects .view-head { grid-template-areas: "title actions" "sub actions" "search search"; row-gap: var(--space-2); }
+  #view-projects .view-actions { display: contents; }
+  #view-projects h1 { align-self: center; }
+  #view-projects .pj-new { grid-area: actions; justify-self: end; }
+  #view-projects .pj-search { grid-area: search; width: 100%; }
+  #view-projects .pj-search .input { min-height: 44px; }
+  #view-projects .row { padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3); cursor: pointer; }
+  #view-projects .row.editing { cursor: auto; }
+  #view-projects .row-ic { width: 36px; height: 36px; }
+  #view-projects .pj-open-only { display: none; }
+  #view-projects .pj-edit-line .input { max-width: none; min-height: 44px; }
+}
+
+@media (pointer: coarse) {
+  #view-projects .pj-edit-line .input { min-height: 44px; }
+}
