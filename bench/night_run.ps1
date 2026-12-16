@@ -28,7 +28,7 @@ $yuvit = Join-Path $ModelDir 'yuvit-7b-cadquery\qwen2.5-coder-7b-cadquery-Q4_K_M
 $cadcoder = Join-Path $ModelDir 'cad-coder-Q8_0.gguf'
 
 $models = @(
-    @{ name = 'qwen4'; label = 'qwen4-35b-a3b'; file = $qwen4.FullName; needMiB = 14500;
+    @{ name = 'qwen4'; label = 'qwen4-35b-a3b'; file = $qwen4.FullName; needMiB = 12000;
        args = '--load-mode none --lazy-mode on --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --parallel 1 -c 32768';
        runs = @(@('--style', 'full'), @('--style', 'full', '--no-think')) },
     @{ name = 'yuvit'; label = 'yuvit-7b'; file = $yuvit; needMiB = 7000;
