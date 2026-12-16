@@ -11,3 +11,6 @@ encrypted.data
 .worktrees/
 config.toml
 tools/shots/
+
+# CAD bench: run outputs (parts, pictures, tables) stay local
+bench/out/
