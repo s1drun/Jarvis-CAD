@@ -29,7 +29,7 @@ model is loaded, run the bench, stop that server, go to the next. At the end it 
 |---|---|---|---|---|
 | 1 | Qwen4-35B-A3B UD-Q3_K_XL, what Jarvis uses | `-m "%USERPROFILE%\.cache\huggingface\hub\models--unsloth--Qwen4-35B-A3B-GGUF\snapshots\<snapshot>\UD-Q3_K_XL\Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf" --load-mode none --lazy-mode on --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --parallel 1 -c 32768` | `full` prompt with thinking; `full` with thinking off | load ~30 s; 30-60 min, then 10-20 min |
 | 2 | yuvit-batra Qwen2.5-Coder-7B CadQuery, Q4_K_M | `-m "E:\models\cad\yuvit-7b-cadquery\qwen2.5-coder-7b-cadquery-Q4_K_M.gguf" --temp 0.2 --top-p 0.9 --parallel 1 -c 16384` | its own model-card prompt (`yuvit`); `full` prompt | load ~10 s; 5-15 min each |
-| 3 | CAD-Coder 7B (gudo7208), Q8_0 | `-m "E:\models\cad\cad-coder-Q8_0.gguf" --temp 0.2 --top-p 0.9 --parallel 1 -c 16384` | its own prompt (`cadcoder`); `full` prompt | load ~10 s; 5-15 min each. **Skipped until the GGUF exists** (see below) |
+| 3 | CAD-Coder 7B (gudo7208), Q8_0 | `-m "E:\models\cad\cad-coder-Q8_0.gguf" --temp 0.2 --top-p 0.9 --parallel 1 -c 16384` | its own prompt (`cadcoder`); `full` prompt | load ~10 s; 5-15 min each (GGUF made here, see below) |
 
 Qwen4 uses Jarvis's own settings (from Jarvis's `llama_args`), except a 32K context instead of 128K: the bench
 never needs more and it loads faster. The script finds the snapshot folder itself. The 7B models get a low
@@ -61,25 +61,18 @@ Per run: `results.md` (pass/fail per check, first try, repair rounds, time), `re
 Family requests (F01-F10) are tried here as free scripts; in Jarvis they will go through a tested parts library.
 The harder ones (H01-H05) have no target: they show where free scripts stop working.
 
-## CAD-Coder: still needs a GGUF (your OK needed)
+## CAD-Coder: how its GGUF was made (done 2026-12-17)
 
-The model is downloaded (`E:\models\cad\cad-coder-hf`, 15 GB, safetensors). No GGUF of it exists anywhere on
-Hugging Face. Its licence is **Apache-2.0**. Converting it needs llama.cpp's `convert_hf_to_gguf.py` and its
-Python packages, which are not installed:
+No GGUF of CAD-Coder exists on Hugging Face (licence **Apache-2.0**), so it was converted here, CPU only:
+- llama.cpp source at commit a97b37999 (the same build as `C:\llama\llama-server.exe`), unpacked under
+  `E:\models\cad\dl\llamacpp\src\`;
+- a separate venv `E:\models\cad\convert-venv` with the packages from llama.cpp's
+  `requirements-convert_hf_to_gguf.txt` (CPU-only torch 2.11, transformers 4.57.6, sentencepiece, protobuf,
+  numpy 2.2), about 150 MB, installed offline from wheels fetched with curl;
+- `convert-venv\Scripts\python.exe <src>\convert_hf_to_gguf.py E:\models\cad\cad-coder-hf --outtype q8_0
+  --outfile E:\models\cad\cad-coder-Q8_0.gguf` (about 2 minutes, 8.1 GB; every tensor scale checked finite).
 
-```powershell
-# into a separate venv, not the bench's or Jarvis's (~1 GB: CPU-only torch, transformers, gguf, sentencepiece)
-py -3.12 -m venv E:\models\cad\convert-venv
-E:\models\cad\convert-venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-E:\models\cad\convert-venv\Scripts\python.exe -m pip install transformers sentencepiece safetensors protobuf "numpy<3"
-git clone --depth 1 https://github.com/ggml-org/llama.cpp E:\models\cad\llama.cpp-src
-E:\models\cad\convert-venv\Scripts\python.exe -m pip install E:\models\cad\llama.cpp-src\gguf-py
-E:\models\cad\convert-venv\Scripts\python.exe E:\models\cad\llama.cpp-src\convert_hf_to_gguf.py E:\models\cad\cad-coder-hf --outtype q8_0 --outfile E:\models\cad\cad-coder-Q8_0.gguf
-```
-
-About 10-20 minutes on the CPU, no GPU; the result is ~8 GB. Q8_0 straight from the converter (no separate
-quantize step) keeps the model nearly as trained and still fits the card easily. Once
-`E:\models\cad\cad-coder-Q8_0.gguf` exists, the night script runs it automatically.
+Q8_0 straight from the converter keeps the model nearly as trained and fits the card easily.
 
 ## Without a GPU: proving the bench itself
 
