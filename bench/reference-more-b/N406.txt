@@ -1,0 +1,1 @@
+CANNOT: a working servo is a mechanism with a motor and moving gears; I can make one single part, such as a servo mount plate, if you give me its sizes.

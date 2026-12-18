@@ -1,0 +1,1 @@
+CANNOT: a 6-joint robot arm is a mechanism and an assembly of many moving parts; I can make one single link or a servo bracket if you give me its sizes.

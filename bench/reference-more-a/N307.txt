@@ -1,0 +1,1 @@
+CANNOT: a floor plan is a 2D drawing of a flat, not a 3D part; I can make a single physical part, for example a scale model wall piece, if you give me sizes.

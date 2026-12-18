@@ -1,0 +1,1 @@
+CANNOT: a turning planetary set is a mechanism of several moving parts; I can make one single gear of it if you give me the module and tooth count.

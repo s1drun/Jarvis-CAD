@@ -1,0 +1,1 @@
+CANNOT: the weather is not a part to model; I build single CAD parts, for example a fence post cap if you give me the post size.

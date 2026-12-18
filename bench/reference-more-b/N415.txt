@@ -1,0 +1,1 @@
+CANNOT: a circuit board with chips is electronics design, not a part to model; I can make a mount plate or a case for the board if you give me its sizes.

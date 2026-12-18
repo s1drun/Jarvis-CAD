@@ -1,0 +1,1 @@
+CANNOT: G-code is printer instructions, not a part to model; I build single CAD parts that your slicer can turn into G-code.
