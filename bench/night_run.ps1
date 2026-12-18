@@ -1,10 +1,12 @@
-<#
+﻿<#
 Night run of the CadQuery bench: each model in turn on its own llama-server, then one comparison table.
 See bench/NIGHT-RUN.md. Starts and stops only the llama-server processes it starts itself.
 
   powershell -ExecutionPolicy Bypass -File bench\night_run.ps1            all models
   powershell -ExecutionPolicy Bypass -File bench\night_run.ps1 -Only qwen4
   powershell -ExecutionPolicy Bypass -File bench\night_run.ps1 -DryRun    print the plan, start nothing
+  powershell -ExecutionPolicy Bypass -File bench\night_run.ps1 -Only qwen4 -ThinkRepeat 2 -Lora <adapter.gguf> -Holdout bench\pilot_holdout.json
+                                                                          the pilot adapter on the 20 held-out requests
 #>
 param(
     [string[]]$Only = @(),
@@ -13,9 +15,15 @@ param(
     [string]$ModelDir = 'E:\models\cad',
     [int]$WaitOtherMinutes = 40,
     [string[]]$BenchExtra = @(),   # e.g. '--only','S01','N01' for a quick smoke test
+    [int]$ThinkRepeat = 0,         # >0: qwen4 runs only thinking on, this many times, seeds 1..N (training material)
+    [int]$SeedStart = 1,           # first seed for -ThinkRepeat (2 for a second pass over the same requests)
+    [string]$Lora = '',            # a GGUF LoRA adapter: qwen4's server gets --lora "<path>", runs are labelled qwen4-35b-a3b-lora
+    [string]$Holdout = '',         # e.g. bench\pilot_holdout.json: run only its request ids, from its request file
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+# powershell -File passes "-BenchExtra a,b,c" as ONE string "a,b,c"; split such an element back into its parts
+$BenchExtra = @($BenchExtra | ForEach-Object { if ($_ -match ',' -and $_ -notmatch '[\\/]') { $_ -split ',' } else { $_ } })
 $Root = Split-Path -Parent $PSScriptRoot
 $Py = Join-Path $Root '.venv\Scripts\python.exe'
 $Bench = Join-Path $Root 'bench\run_bench.py'
@@ -38,6 +46,22 @@ $models = @(
        args = '--temp 0.2 --top-p 0.9 --parallel 1 -c 16384';
        runs = @(@('--style', 'cadcoder', '--max-tokens', '4096'), @('--style', 'full', '--max-tokens', '4096')) }
 )
+if ($ThinkRepeat -gt 0) {
+    $models[0].runs = @($SeedStart..($SeedStart + $ThinkRepeat - 1) | ForEach-Object { ,@('--style', 'full', '--seed', "$_") })
+}
+if ($Lora) {
+    if (-not (Test-Path -LiteralPath $Lora)) { throw "LoRA adapter not found: $Lora" }
+    $loraPath = (Resolve-Path -LiteralPath $Lora).Path
+    $models[0].args = "$($models[0].args) --lora `"$loraPath`""
+    $models[0].label = 'qwen4-35b-a3b-lora'
+}
+if ($Holdout) {
+    if (-not (Test-Path -LiteralPath $Holdout)) { throw "holdout file not found: $Holdout" }
+    $h = Get-Content -LiteralPath $Holdout -Raw -Encoding utf8 | ConvertFrom-Json
+    $reqFile = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Holdout).Path) $h.requests
+    if (-not (Test-Path -LiteralPath $reqFile)) { throw "request file named in the holdout not found: $reqFile" }
+    $BenchExtra = @('--requests', "`"$reqFile`"") + $BenchExtra + @('--only') + @($h.ids)
+}
 if ($Only.Count) { $models = @($models | Where-Object { $Only -contains $_.name }) }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'

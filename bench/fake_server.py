@@ -5,6 +5,8 @@ It answers /health, /v1/models and /v1/chat/completions. Which reply it gives is
 
   python bench/fake_server.py --port 8093                       every request gets its reference answer
   python bench/fake_server.py --port 8093 --scenario s.json     scripted replies per request and round
+  python bench/fake_server.py --requests bench/requests-hard100.json --reference bench/reference-hard100
+                                                                another request set and its reference answers
 
 A scenario file: {"S01": ["@broken", "@ref"], "S02": ["@wrong_size", "@wrong_size", ...], ...}
   @ref          the reference script (reference/ID.py) or reference refusal (reference/ID.txt)
@@ -35,8 +37,8 @@ CANNED = {
 }
 
 
-def reference_reply(rid: str) -> str:
-    py, txt = HERE / "reference" / f"{rid}.py", HERE / "reference" / f"{rid}.txt"
+def reference_reply(rid: str, refdir: Path = HERE / "reference") -> str:
+    py, txt = refdir / f"{rid}.py", refdir / f"{rid}.txt"
     if py.exists():
         return "Here is the script.\n\n```python\n" + py.read_text(encoding="utf-8").strip() + "\n```\n"
     if txt.exists():
@@ -45,7 +47,9 @@ def reference_reply(rid: str) -> str:
 
 
 class Responder:
-    def __init__(self, scenario: dict[str, list[str]] | None = None, requests_path: Path = HERE / "requests.json"):
+    def __init__(self, scenario: dict[str, list[str]] | None = None, requests_path: Path = HERE / "requests.json",
+                 refdir: Path = HERE / "reference"):
+        self.refdir = Path(refdir)
         reqs = json.loads(requests_path.read_text(encoding="utf-8"))["requests"]
         self.by_text = {r["text"].strip(): r["id"] for r in reqs}
         self.scenario = scenario or {}
@@ -58,7 +62,7 @@ class Responder:
         rnd = sum(1 for m in messages if m.get("role") == "assistant")
         plan = self.scenario.get(rid, ["@ref"])
         entry = plan[min(rnd, len(plan) - 1)]
-        text = reference_reply(rid) if entry == "@ref" else CANNED.get(entry, entry)
+        text = reference_reply(rid, self.refdir) if entry == "@ref" else CANNED.get(entry, entry)
         with self.lock:
             self.log.append({"id": rid, "round": rnd, "entry": entry, "last_user": users[-1]["content"] if users else ""})
         return text
@@ -113,11 +117,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8093)
     ap.add_argument("--scenario")
+    ap.add_argument("--requests", default=str(HERE / "requests.json"), help="request set the texts come from")
+    ap.add_argument("--reference", default=str(HERE / "reference"), help="folder of reference answers")
     args = ap.parse_args(argv)
     if args.port in FORBIDDEN_PORTS:
         ap.error(f"port {args.port} is used by another program")
     scenario = json.loads(Path(args.scenario).read_text(encoding="utf-8")) if args.scenario else None
-    server = serve(args.port, Responder(scenario))
+    server = serve(args.port, Responder(scenario, Path(args.requests), Path(args.reference)))
     print(f"fake llama-server on http://127.0.0.1:{server.server_address[1]} (Ctrl+C to stop)", flush=True)
     try:
         threading.Event().wait()

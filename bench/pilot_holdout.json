@@ -1,0 +1,63 @@
+{
+ "about": "Request ids held out of the pilot LoRA training; compare_pilot.py evaluates on these only. Never train on them. Written once by build_pilot_data.py; do not edit.",
+ "requests": "requests-hard100.json",
+ "seed": 20261218,
+ "counts": {
+  "family": 5,
+  "simple": 8,
+  "hard": 5,
+  "refuse": 2
+ },
+ "ids": [
+  "F201",
+  "F202",
+  "F209",
+  "F213",
+  "F219",
+  "H205",
+  "H210",
+  "H215",
+  "H222",
+  "H223",
+  "N205",
+  "N207",
+  "S202",
+  "S209",
+  "S213",
+  "S219",
+  "S220",
+  "S227",
+  "S232",
+  "S235"
+ ],
+ "by_kind": {
+  "family": [
+   "F201",
+   "F202",
+   "F209",
+   "F213",
+   "F219"
+  ],
+  "hard": [
+   "H205",
+   "H210",
+   "H215",
+   "H222",
+   "H223"
+  ],
+  "refuse": [
+   "N205",
+   "N207"
+  ],
+  "simple": [
+   "S202",
+   "S209",
+   "S213",
+   "S219",
+   "S220",
+   "S227",
+   "S232",
+   "S235"
+  ]
+ }
+}

@@ -1,0 +1,1 @@
+CANNOT: that is a materials question, not a part to model; I build single CAD parts, for example a bracket or a cap if you give me the sizes.

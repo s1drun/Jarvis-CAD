@@ -1,0 +1,10 @@
+import cadquery as cq
+path = cq.Workplane("XZ").moveTo(0, 0).lineTo(0, 15).threePointArc((7.322, 32.678), (25, 40))
+outer = cq.Workplane("XY").circle(6).sweep(path)
+outer = outer.union(cq.Workplane("YZ").workplane(offset=25).center(0, 40).circle(6).workplane(offset=40).circle(12.5).loft())
+outer = outer.union(cq.Workplane("YZ").workplane(offset=65).center(0, 40).circle(12.5).extrude(60))
+ipath = cq.Workplane("XZ").moveTo(0, -1).lineTo(0, 15).threePointArc((7.322, 32.678), (25, 40))
+inner = cq.Workplane("XY", origin=(0, 0, -1)).circle(5).sweep(ipath)
+inner = inner.union(cq.Workplane("YZ").workplane(offset=25).center(0, 40).circle(5).workplane(offset=40).circle(11.5).loft())
+inner = inner.union(cq.Workplane("YZ").workplane(offset=65).center(0, 40).circle(11.5).extrude(61))
+result = outer.cut(inner)
