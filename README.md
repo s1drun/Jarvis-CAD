@@ -1,8 +1,132 @@
-# Jarvis
+# Jarvis: a CAD assistant you talk to
 
-A voice assistant for your Windows PC. Say **"Hey Jarvis"**, ask something, and it answers out loud. It runs fine while you're gaming.
+Say or type what you want to make, and Jarvis builds the 3D part. It runs on Windows and works with Claude or with an AI model on your own PC.
 
-Next step in progress: making the local model build 3D CAD parts on its own. The plan and the research behind it are in [docs/cad-local](docs/cad-local/PLAN.md).
+> "Make a plate 80 by 50 mm, 5 mm thick, with four 5 mm holes."
+>
+> "Build me a 9 to 1 gearbox for 3D printing."
+>
+> "Will this bracket hold 200 newtons?"
+
+In our own test of 30 requests, a model running on a home PC (Qwen4-35B-A3B) passed all 30: it made 27 parts and rightly turned down the 3 it shouldn't try.
+
+## What it can do
+
+- **Make parts** from a sentence: plates, boxes, brackets, spacers, knobs, gears and similar. Sizes are in millimetres.
+- **Build in SolidWorks** step by step, with a normal feature tree you can edit afterwards.
+- **Design small mechanisms for 3D printing**, such as gearboxes: it works out the gears and gaps, tells you the plan, and builds only after your yes.
+- **Test a part** for strength, heat, vibration and buckling, using FreeCAD.
+- **Review your design:** "how could I make this lighter?", "what's wrong with this part?"
+- **Export** STEP and STL files, ready for a slicer or another CAD program.
+
+It is also an everyday voice assistant, with music, timers, notes, weather and a calendar: see [Everything else](#everything-else-jarvis-does).
+
+## Pick your setup
+
+| | With Claude | On your own PC (local mode) |
+|---|---|---|
+| Best for | Editable SolidWorks parts and mechanisms | Single parts, private and with no cost per question |
+| CAD program | SolidWorks, open and running | None needed; if SolidWorks is running, the part opens there |
+| What you get | SolidWorks parts and assemblies, STEP, STL | STEP, STL, a picture and the script that made it |
+| You also need | An Anthropic API account (pay per use) | A good graphics card and a one-time setup |
+| Your messages | Go to Anthropic to be answered | Are answered on your PC |
+
+You can set up both and switch by saying "go local" or "back to Claude".
+
+## Get started
+
+You need Windows, [Python 3.12](https://www.python.org/downloads/) and [Git](https://git-scm.com/). Run the commands in PowerShell.
+
+**1. Download and install Jarvis**
+
+```powershell
+git clone https://github.com/s1drun/Jarvis-CAD.git
+cd Jarvis-CAD
+python -m venv .venv
+.venv\Scripts\pip install -e ".[voice]" nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+copy config.example.toml config.toml
+```
+
+No NVIDIA graphics card? Leave out the two `nvidia-` packages and set `stt_device = "cpu"` in `config.toml`.
+
+**2. Connect the AI**
+
+- **Claude:** copy `.env.example` to `.env` and put your key after `ANTHROPIC_API_KEY=`. Set a monthly spend limit in the Claude Console, because Jarvis has no limit of its own.
+- **Local:** follow [Local mode](#local-mode) to install a model, then do [Local CAD setup](#local-cad-setup) below.
+
+**3. Run setup, then start Jarvis**
+
+```powershell
+.venv\Scripts\python -m jarvis --setup
+.venv\Scripts\python -m jarvis
+```
+
+Setup asks for your city (for the weather). Spotify, Google Calendar and phone access are optional, so ignore their messages if you only want CAD. The first start downloads the speech models.
+
+**4. Make your first part**
+
+With Claude, open SolidWorks first. Then say "Hey Jarvis" and wait for the chime, or type in the Jarvis window:
+
+> Make a plate 80 by 50 mm, 5 mm thick, with a 5 mm hole in each corner.
+
+If you'd rather not use a microphone at all, `.venv\Scripts\python -m jarvis --text` runs Jarvis in the terminal.
+
+### Local CAD setup
+
+Local mode makes parts with [CadQuery](https://github.com/CadQuery/cadquery), which gets a Python environment of its own:
+
+```powershell
+python -m venv C:\cad-venv
+C:\cad-venv\Scripts\pip install cadquery pyvista
+```
+
+Then set this line in `config.toml` and restart Jarvis:
+
+```toml
+cad_python = 'C:\cad-venv\Scripts\python.exe'
+```
+
+The model matters. The 30 out of 30 result is from Qwen4-35B-A3B running in llama.cpp on an RTX 4070 Ti SUPER. Smaller models fail more often: the 7B models we tried passed 7 of the 30 at most. Parts are saved in `%LOCALAPPDATA%\Jarvis\cad_parts`.
+
+### Simulations (optional)
+
+Unpack [FreeCAD](https://www.freecad.org/downloads.php) (tested with 26.3) and give Jarvis the path in `config.toml`:
+
+```toml
+freecad_cmd = 'C:\FreeCAD\bin\freecadcmd.exe'
+```
+
+Then ask, for example, "how strong is this bracket if the back is fixed and 200 newtons push down on the top?" Jarvis asks if a support or load is missing, runs the test in the background and tells you the result.
+
+## Things to try
+
+| Say this | What happens |
+|---|---|
+| "Make a box 100 by 60 by 40 mm with 2 mm walls, open at the top" | A new part |
+| "Make it 5 mm taller" | The part is changed or rebuilt |
+| "Build me a wall clock" (Claude) | Jarvis tells you the plan, then builds it on your yes |
+| "Undo that" (SolidWorks) | The last change is taken back |
+| "Export it as STL" (SolidWorks) | A file for your slicer |
+| "At what speeds would this part vibrate?" | A FreeCAD vibration test |
+
+## What it can't do
+
+- **Whole machines and free-form sculpted shapes** in local mode: it tells you no instead of guessing.
+- **Editable local parts:** a part made in local mode opens in SolidWorks as one solid without a feature tree. To change a size, ask again.
+- **Start SolidWorks for you:** open it yourself first.
+- **Replace an engineer:** AI makes mistakes. Measure a part before you print it, and don't rely on the simulations for anything where a failure could hurt someone.
+
+More detail is in [SolidWorks](#solidworks) and [Settings](#settings-configtoml). The research behind local CAD is in [docs/cad-local](docs/cad-local/PLAN.md), and the test bench is in [bench](bench).
+
+## Licence
+
+[MIT](LICENSE): free to use, change and share, with no warranty.
+
+---
+
+# Everything else Jarvis does
+
+The rest of this page is the full manual: the voice assistant and every setting.
 
 - **Answers questions.** Claude Haiku handles everyday questions. Sonnet takes over when you say "think hard", and for anything current (news, scores, prices), using web search.
 - **Controls Spotify.** "Play Daft Punk", "play my liked songs", "pause", "skip", "volume down", "what's playing?" To move the music: "play it on my phone", "switch Spotify to the TV", "move the music to the PC", "which devices do I have?"
@@ -11,7 +135,7 @@ Next step in progress: making the local model build 3D CAD parts on its own. The
 
 Listening, speech recognition (Whisper) and the voice (Kokoro, "Daniel") run on your PC. Only the text of what you said goes to Claude.
 
-## One-time setup
+## Voice assistant setup
 
 1. **Install** (from this folder, in PowerShell):
 
@@ -241,12 +365,12 @@ Jarvis can build parts in SolidWorks for you, give design ideas and criticise th
 - **The building blocks.** Sketches of rectangles (turned to any angle), circles, polygons, slots, outlines of lines and arcs, centerlines, involute gears, racks, D-holes (one flat or two) and hexagons, each with copies around a centre (12 hour marks) or along a step (a row of holes). Extrude (one way, both ways or reversed), cut (blind or through everything), revolve around a centerline, holes, fillets, chamfers, shell, feature patterns (around the part's Y axis or along a step) and mirrors, offset planes ("Plane1, 14 mm above the top plane") to sketch on, changing any dimension by name, material from the SolidWorks library (ABS, 6061 Alloy, AISI 304 ...), save into *Documents\Jarvis CAD* (never overwriting) and undo. Sizes are in millimetres. Jarvis never writes or runs SolidWorks macros or code of his own: only these tested blocks, and the checked commands below.
 - **Whole mechanisms, for 3D printing.** "Build me a 9 to 1 gearbox." Jarvis works out the numbers first with a calculator that needs no SolidWorks (gear pairs and trains, centre distances, the angle that makes two gears' teeth mesh, bearing seats for 623 to 6001, screw clearance, self-tap, nut and heat-set insert holes for M2.5 to M5, the N20, 28BYJ-48 and NEMA 17 motors, what your nozzle can print). He says the plan: the parts, how they connect, the key numbers and the printing gaps, and waits for your yes. Then he builds every part, puts them together in an assembly (the frame fixed, shafts and gears turning on their axes, gears meshed at their ratio so dragging the input turns the whole train), runs the clash check, saves it and exports every printed part as STL. Bought parts (bearings, motors) go in as simple stand-ins with their real sizes and holes, so the clash check sees them; they are never exported.
 - **A project folder per mechanism.** Everything goes into *Documents\Jarvis CAD\<name>*: each part as *<name> - <part>.SLDPRT*, the assembly, the STLs and `project.json` (every part's build steps). A change ("make the big gear 40 teeth") is worked out again, said, and on your yes built again as *<name> v2*; the first version stays.
-- **Printing gaps.** Holes for turning shafts get 0.3 mm more, press fits (bearings, pins) 0.1 mm, gear teeth 0.3 mm of play in total, and the smallest gear module is 2.5 x your 0.4 mm nozzle. Change them in `config.toml` (`cad_print_gap_mm`, `cad_press_fit_mm`, `cad_gear_backlash_mm`, `cad_nozzle_mm`, `cad_default_module`; see `config.example.toml`). Gears are spur gears with straight teeth; helical, bevel and worm gears, belts, springs, cams and linkages are not built, and no forces or strength are calculated.
+- **Printing gaps.** Holes for turning shafts get 0.3 mm more, press fits (bearings, pins) 0.1 mm, gear teeth 0.3 mm of play in total, and the smallest gear module is 2.5 x your 0.4 mm nozzle. Change them in `config.toml` (`cad_print_gap_mm`, `cad_press_fit_mm`, `cad_gear_backlash_mm`, `cad_nozzle_mm`, `cad_default_module`; see `config.example.toml`). Gears are spur gears with straight teeth; helical, bevel and worm gears, belts, springs, cams and linkages are not built. The calculator works out no forces or strength; to test a finished part, see [Simulations](#simulations-optional).
 - **Coordinates are the part's own, Y up.** A point on a plane or face is its two model axes: top and bottom *x, z*; front and back *x, y*; right and left *z, y*. Sketches go on the front, top or right plane, on a plane Jarvis made, or on a face of the solid (*top*, *bottom*, *front*, *back*, *left*, *right*: the outermost one that way, or the one nearest a point). Faces and edges are picked by geometry, not guessed: edges can be *all*, *vertical*, *top* or *bottom*.
 - **More blocks.** Splines, ellipses, arcs and points; angled planes and axes; helixes, sweeps and lofts; real metric threads (M8, M10x1, on a shank or in a tap-drill hole) or cosmetic ones drawn only; Hole Wizard holes (tapped, counterbore, countersink, clearance, with SolidWorks' own ISO sizes); ribs, drafts, domes, and text engraved or raised on a face. Threads under M6 come with a warning that they print poorly. Engrave text last: a shell after small letters fails.
 - **Curved shapes and a second look.** A boat hull, a bottle or a handle is built from cross-sections on planes along its length, lofted and then shelled (a shell can open a curved top, like a deck that rises to the bow). In Claude mode Jarvis then looks at a picture of what he built and compares it with what you asked for, or the picture you sent, and says what differs.
 - **Everything else in SolidWorks.** What the blocks can't do, Jarvis can still reach: he looks the command up in SolidWorks' own API help (unpacked from the help files SolidWorks installs, `api\sldworksapi.chm` and `swconst.chm`, into `data\solidworks_help.db` in the background, only when it is missing or older than the help files: the first time he starts and after a SolidWorks update, about four minutes), then calls it on the open part as a short list of steps. Every call is checked first against SolidWorks' type library (the member exists, the number of arguments, a file name is never passed), and macros, saving, exporting, settings, closing, add-ins, printing and files are refused. A batch is all or nothing: if a step fails, or a feature it made has a rebuild error, Jarvis undoes the batch back to where it started and says which step and why. He tells you when a step was outside his tested blocks. "Undo that" undoes the whole batch.
-- **Ideas and critique.** "How could I make this lighter?", "what's wrong with this part?" Jarvis reads the open part (features, size, mass, material, holes and their distance to the edge) and gives concrete points: inside corners that want a fillet, walls under 1 mm for a print, holes closer than 1.5 diameters to an edge, non-standard hole sizes (M8 clearance is 8.4 mm), things that are hard to machine or print. It does not measure wall thickness or run simulations.
+- **Ideas and critique.** "How could I make this lighter?", "what's wrong with this part?" Jarvis reads the open part (features, size, mass, material, holes and their distance to the edge) and gives concrete points: inside corners that want a fillet, walls under 1 mm for a print, holes closer than 1.5 diameters to an edge, non-standard hole sizes (M8 clearance is 8.4 mm), things that are hard to machine or print. The review does not measure wall thickness; strength, heat, vibration and buckling are a separate test (see [Simulations](#simulations-optional)).
 - **Export.** "Export it as STEP" (or STL; PDF if a drawing is open). Save it first (Jarvis can: "save it as clock"). The file goes next to the saved one and never overwrites: if the name is taken it becomes `name (2).step`.
 
 What it needs:
