@@ -25,9 +25,11 @@ EXAMPLE_DIFFERS = {
     "llama_server": "an example path",
     "llama_args": "an example command line",
     "llama_mmproj": "an example path",
+    "llama_lora": "an example path",
     "bus_from": "an example stop name",
     "bus_to": "an example stop name",
     "bus_places": "an example place word",
+    "freecad_cmd": "the default is empty (not set up); the example shows a path",
 }
 
 

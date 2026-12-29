@@ -1,5 +1,6 @@
 // The Chat view: the header (project pill, search, the more-menu), the conversation keyed by id with day separators,
 // streaming replies, scroll pinning, Jump to latest, copy, search, Clear, and the finished-reply announcement.
+// The private chat: the header's Private toggle, the strip over the conversation with its count-down.
 // The composer is chat-composer.js; #now-body is chat-now.js; the pure search logic is chat-search.js.
 import { $, busy, h, icon, safeUrl } from "../dom.js";
 import { failed, get, post } from "../api.js";
@@ -16,6 +17,7 @@ import { deleteChat, mountChatList } from "./chat-list.js";
 import { mountContext } from "./chat-context.js";
 import { mountNow } from "./chat-now.js";
 import { leftUnanswered, scrollEnd } from "../chat-rules.js";
+import { idleLabel, leftLabel, secondsLeft, whereLine } from "../private-rules.js";
 
 const USER_SCROLL_MS = 1000; // a scroll counts as the owner's own only this soon after their input
 const PIN_PX = 24;           // this close to the bottom counts as "at the bottom"
@@ -35,6 +37,10 @@ let thinkingEl = null;
 let emptyEl = null;
 let earlierEl = null;  // the "Load earlier" button at the top of the conversation
 let chatList = null;   // the list of chats ({ open, close })
+let privateBtn = null; // the header's Private toggle
+let privateBar = null; // the strip over a private conversation
+let privateNote = null; // its sentence
+let privateLeft = null; // its count-down
 let loadingEarlier = false;
 const rows = new Map(); // id -> { el, item, meta, text, links, day }
 const announced = new Set();
@@ -303,7 +309,7 @@ function paintEmpty() {
     return;
   }
   const project = state.chat.project;
-  const next = project
+  const next = isPrivate() ? privateWelcome() : project
     ? h("div", { class: "empty-chat" }, h("div", { class: "empty-ic" }, icon("folder")),
       h("p", { class: "empty-line", text: `No messages in ${project} yet.` }))
     : h("div", { class: "empty-chat" },
@@ -315,7 +321,8 @@ function paintEmpty() {
         b.addEventListener("click", () => fillQuestion(text));
         return b;
       })),
-      h("p", { class: "say", text: "An example goes into the box, so you can change it before you send it." }));
+      h("p", { class: "say", text: "An example goes into the box, so you can change it before you send it." }),
+      startPrivateButton());
   const had = emptyEl && emptyEl.contains(document.activeElement)
     ? [...emptyEl.querySelectorAll("button")].indexOf(document.activeElement) : -1;
   if (emptyEl) emptyEl.replaceWith(next);
@@ -326,6 +333,79 @@ function paintEmpty() {
     const again = emptyEl.querySelectorAll("button")[had];
     if (again) again.focus();
   }
+}
+
+// --- the private chat ------------------------------------------------------------------------------
+
+const isPrivate = () => state.chat.private === true;
+
+// The toggle: on starts a new private chat, off erases the open one. The page follows the `history` event.
+function setPrivate(on_) {
+  return post("/api/chats/private", { on: on_ }).then(() => {
+    const box = $("question");
+    if (box && ctx.isShown()) box.focus();
+  }).catch(failed);
+}
+
+function privateButton() {
+  privateBtn = h("button", { type: "button", class: "btn sm private-btn", "aria-pressed": "false" }, icon("lock"),
+    h("span", { class: "pv-text", text: "Private" }));
+  privateBtn.addEventListener("click", () => busy(privateBtn, () => setPrivate(!isPrivate())));
+  return privateBtn;
+}
+
+// On the empty chat's screen (every window size; the phone's header has no room for the toggle).
+function startPrivateButton() {
+  const b = h("button", { type: "button", class: "btn sm ghost start-private",
+    title: "Nothing in a private chat is saved, and it is erased after 10 minutes without a message" },
+  icon("lock", "ic sm"), "Private chat");
+  b.addEventListener("click", () => busy(b, () => setPrivate(true)));
+  return b;
+}
+
+function privateStrip() {
+  privateNote = h("span", { class: "pv-note" });
+  privateLeft = h("span", { class: "pv-left tnum" });
+  const end = h("button", { type: "button", class: "btn sm pv-end", text: "End now",
+    title: "Erase this private chat now" });
+  end.addEventListener("click", () => busy(end, () => setPrivate(false)));
+  // not a live region: a count-down read out every second would drown everything else
+  privateBar = h("div", { class: "private-bar", hidden: true }, icon("lock", "ic sm"),
+    h("strong", { text: "Private chat" }), privateNote, privateLeft, end);
+  return privateBar;
+}
+
+// What a private chat opens with: what "private" covers, and the one thing it cannot (where the model runs).
+function privateWelcome() {
+  const idle = idleLabel(state.private.idle);
+  return h("div", { class: "empty-chat empty-private" }, h("div", { class: "empty-ic" }, icon("lock")),
+    h("h2", { text: "Private chat" }),
+    h("p", { text: `Nothing you say or type here is saved: no history, no memory, nothing in the log. The chat is erased when you leave it, when Jarvis closes, and after ${idle} without a message.` }),
+    h("p", { class: "pv-where", text: whereLine(state.settings && state.settings.brain_mode) }),
+    h("p", { class: "pv-kept", text: "What you ask Jarvis to make here (a note, a reminder, a calendar event, a part) is still made and kept." }));
+}
+
+function paintPrivateLeft(nowMs) {
+  if (!privateLeft || !isPrivate()) return;
+  const left = secondsLeft(state.private, nowMs);
+  privateLeft.textContent = left === null ? "" : `${leftLabel(left)} left`;
+}
+
+function paintPrivate() {
+  if (!privateBtn) return;
+  const on_ = isPrivate();
+  const label = on_ ? "End the private chat (it is erased now)" : "Start a private chat (nothing in it is saved)";
+  privateBtn.classList.toggle("on", on_);
+  privateBtn.setAttribute("aria-pressed", on_ ? "true" : "false");
+  privateBtn.setAttribute("aria-label", label);
+  privateBtn.title = label;
+  head.classList.toggle("is-private", on_);
+  privateBar.hidden = !on_;
+  if (!on_) return;
+  privateNote.textContent = state.private.offline === true
+    ? "Hidden while Jarvis can't be reached. If Jarvis has closed, this chat is gone."
+    : `Nothing here is saved. Erased after ${idleLabel(state.private.idle)} without a message.`;
+  paintPrivateLeft(Date.now());
 }
 
 // --- "Stopped." under a question that got no reply ---------------------------------------------------
@@ -379,7 +459,7 @@ function restoreStopped() {
 function paintHead() {
   const project = state.chat.project;
   const count = plural(state.chat.order.filter((id) => (state.chat.items.get(id) || {}).role !== "note").length, "message");
-  ctx.setSummary(project ? `Project chat · ${count}` : `General · ${count}`);
+  ctx.setSummary(isPrivate() ? `Private · ${count}` : project ? `Project chat · ${count}` : `General · ${count}`);
   head.classList.toggle("in-project", !!project);
   if (!project) {
     if (pill) pill.remove();
@@ -450,11 +530,14 @@ function renderAll() {
   restoreStopped();
   paintEmpty();
   paintHead();
+  paintPrivate();
   applySearch();
   paintThinking();
 }
 
 function showHistory() {
+  const live = $("reply-live"); // the last reply kept for a screen reader belongs to the chat that was on show
+  if (live) live.textContent = "";
   renderAll();
   pinned = true;
   toEnd();
@@ -647,9 +730,13 @@ const searchReachable = () => (field && field.offsetParent !== null) || (searchB
 function menuItems() {
   const items = [];
   if (!searchReachable()) items.push({ label: "Search this chat", icon: "search", run: openSearch });
-  items.push({ label: "Copy the whole chat", icon: "copy", disabled: rows.size === 0, run: copyAll }, "divider",
-    { label: "Delete this chat…", icon: "trash", danger: true, disabled: rows.size === 0,
-      run: () => deleteChat(state.chat.id) });
+  // the Private toggle is here too: the header's button has no room in every window
+  items.push({ label: isPrivate() ? "End the private chat" : "Start a private chat", icon: "lock",
+    run: () => setPrivate(!isPrivate()) },
+  { label: "Copy the whole chat", icon: "copy", disabled: rows.size === 0, run: copyAll }, "divider",
+  // a private chat is never saved, so there is nothing to delete: ending it erases it
+  { label: "Delete this chat…", icon: "trash", danger: true, disabled: rows.size === 0 || isPrivate(),
+    run: () => deleteChat(state.chat.id) });
   return items;
 }
 
@@ -678,11 +765,12 @@ function mount(body, context) {
   chat.append(inner);
   jump = h("button", { type: "button", class: "btn sm jump", hidden: true }, icon("down", "ic sm"), "Jump to latest");
   // the pill floats just above the composer, whatever the composer's height
-  body.append(chat, h("div", { class: "jump-wrap" }, jump), mountComposer());
+  body.append(privateStrip(), chat, h("div", { class: "jump-wrap" }, jump), mountComposer());
   const side = h("aside", { id: "chat-side", class: "chat-side", "aria-label": "Chats" });
   body.parentElement.append(side); // the column beside the conversation at 1040 px and wider
   chatList = mountChatList(side, { newChat });
-  ctx.actions.append(mountContext(), ...chatButtons(), ...searchField(), menuButton("More chat actions", menuItems));
+  ctx.actions.append(mountContext(), privateButton(), ...chatButtons(), ...searchField(),
+    menuButton("More chat actions", menuItems));
   mountNow();
   wireScroll();
 
@@ -693,6 +781,13 @@ function mount(body, context) {
   on("history", showHistory);
   on("message", (_, detail) => showMessage(detail));
   on("stopping", noteStop);
+  on("private", (_, detail) => {
+    paintPrivate();
+    paintHead();
+    if (detail && detail.ended === "expired") {
+      toast(`The private chat was erased: ${idleLabel(detail.idle)} passed without a message.`);
+    }
+  });
   for (const topic of ["state", "phase"]) {
     on(topic, () => {
       paintThinking();
@@ -707,6 +802,7 @@ function mount(body, context) {
     });
   }
   on("tick", (_, nowMs) => {
+    paintPrivateLeft(nowMs);
     const key = dayKey(nowMs / 1000);
     if (key !== today) {
       if (today) relabelDays();

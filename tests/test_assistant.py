@@ -38,13 +38,16 @@ class FakeBrain:
     def note_said(self, text):
         self.said.append(text)
 
+    def note_exchange(self, chat_id, user, jarvis):  # a simulation result kept in a chat
+        self.exchanges = getattr(self, "exchanges", []) + [(chat_id, user, jarvis)]
+
     pending = False  # a calendar removal Jarvis asked about
 
     def drop_pending_removal(self):
         had, self.pending = self.pending, False
         return had
 
-    def respond(self, text, stop=None, result=None):
+    def respond(self, text, stop=None, result=None, asked_in=None):
         self.heard.append(text)
         if self.exc:
             raise self.exc
@@ -733,7 +736,7 @@ class FakeHub:
         self.calls.append(("user", text, source))
         return "u1"
 
-    def reply(self, text, links, done, reply_id=None):
+    def reply(self, text, links, done, reply_id=None, unasked=False):
         self.calls.append(("reply", text, done))
         self.replies.append((text, links, done))
         return reply_id or "r1"
@@ -1254,6 +1257,7 @@ def test_watch_games_switches_temporarily_and_hears_the_owner():
 
     service = MagicMock()
     service.config = SimpleNamespace(brain_mode="local", game_mode=True, game_processes=[])
+    service.chats.private_open.return_value = False
     mode = watch_games(service, running=lambda: ["g.exe"], every_s=0.01)
     try:
         deadline = time.time() + 2

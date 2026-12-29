@@ -6,6 +6,7 @@ import { failed, post } from "../api.js";
 import { holdsInput } from "../connection.js";
 import { askStop } from "../controls.js";
 import { restoreAfterFailure, sendMode } from "../chat-rules.js";
+import { askBody, keepsDraft, shouldTouch } from "../private-rules.js";
 import { canStop, on, state } from "../store.js";
 import { current } from "../views.js";
 
@@ -25,6 +26,8 @@ let thumb = null;    // its <img>
 let hintRight = null;
 let picture = null;  // the attached picture as a JPEG data URL, or null
 let asStop = false;
+let lastTouch = 0;   // when typing last told Jarvis "still here" (a private chat's time starts again)
+let wasPrivate = false; // the chat on show was a private one at the last `private` event
 
 // --- pictures --------------------------------------------------------------------------------------
 
@@ -146,7 +149,13 @@ function submit() {
   box.value = "";
   grow();
   setPicture(null);
-  post("/api/ask", pic ? { text, picture: pic } : { text }).catch((err) => {
+  // a question written in a private chat names it: Jarvis refuses it if that chat has ended meanwhile
+  const body = askBody(text, pic, state.chat);
+  post("/api/ask", body).catch((err) => {
+    if (!keepsDraft(body.private, state.chat, err && err.status)) {
+      failed(err); // written for a private chat that has ended: it is not put back
+      return;
+    }
     const back = restoreAfterFailure(box.value, picture, text, pic);
     if (back.text !== null) {
       box.value = back.text;
@@ -156,6 +165,27 @@ function submit() {
     paint();
     failed(err);
   });
+}
+
+// Typing in a private chat counts as activity, so it is not erased while a question is being written.
+function touchPrivate() {
+  const now = Date.now();
+  if (!shouldTouch(state.chat, lastTouch, now)) return;
+  lastTouch = now;
+  post("/api/chats/private/touch", { id: state.chat.id }).catch((err) => {
+    if (err && err.status === 409) failed(err); // the private chat has ended: said now, not only on Send
+  });
+}
+
+// A private chat ended (left, ended or erased after its ten minutes): what was being written for it goes with it.
+// Left in the box, it would be one Enter away from being sent into, and saved in, the ordinary chat that opened.
+function dropPrivateDraft(p) {
+  const ended = wasPrivate && !(p && p.on);
+  wasPrivate = !!(p && p.on);
+  if (!ended || !box) return;
+  box.value = "";
+  grow();
+  setPicture(null);
 }
 
 // --- Send or Stop, the phase, the hint -------------------------------------------------------------
@@ -231,10 +261,12 @@ export function mountComposer() {
   box.addEventListener("input", () => {
     grow();
     paint();
+    touchPrivate();
   });
   wirePictures(fileInput);
   holdsInput(() => box.value.trim() !== "" || picture !== null);
   for (const topic of ["phase", "state", "controls"]) on(topic, paint);
+  on("private", (_, p) => dropPrivateDraft(p));
   PHONE.addEventListener("change", paint);
   paint();
   return form;

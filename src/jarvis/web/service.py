@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import queue
+from contextlib import nullcontext
 import re
 import threading
 import time
@@ -12,14 +13,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 from jarvis import __version__
-from jarvis.chats import ALL, CHAT_ID
+from jarvis.chats import ALL, CHAT_ID, PRIVATE_GONE, PRIVATE_IDLE_S
 from jarvis.context_view import ContextSnapshot
 from jarvis.config import EDITABLE, Config, save_settings, validate_settings
 from jarvis.picture import DEFAULT_QUESTION
+from jarvis.private import hold as hold_private
 from jarvis.projects import check_name
+from jarvis.sentences import shown
 from jarvis.tools.spotify import UNKNOWN
 from jarvis.usage import Usage
-from jarvis.web.errors import PC_ONLY, PcOnly
+from jarvis.web.errors import PC_ONLY, Conflict, PcOnly
 from jarvis.web.hub import from_page
 
 log = logging.getLogger(__name__)
@@ -29,6 +32,7 @@ STILL_STARTING = "Jarvis is still starting, sir."
 PREVIEW_LINE = "At your service, sir."
 UNKNOWN_LIMIT = 12
 POLL_S = 5.0
+PRIVATE_WATCH_S = 1.0  # how often a private chat's ten minutes are looked at
 # Kokoro's British English voices (the pipeline speaks British English). Jarvis's own first.
 VOICES = ["bm_daniel", "bm_george", "bm_lewis", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 _VOICE = re.compile(r"^b[fm]_[a-z]+$")
@@ -37,6 +41,11 @@ LOCAL_ON = "Local mode, sir."
 API_ON = "Back on Claude, sir."
 ALREADY_LOCAL = "Already in local mode, sir."
 ALREADY_API = "Already on Claude, sir."
+FREE_ON = "Unrestricted local mode, sir."
+FREE_OFF = "Back to the normal local model, sir."
+ALREADY_FREE = "Already unrestricted, sir."
+ALREADY_NORMAL = "Already on the normal model, sir."
+NOT_SET_UP = "The unrestricted model isn't set up, sir."
 NO_PROJECT = "There is no project called {name} any more, sir."
 FEATURE_OFF = 'Own tools and skills are off while phone_access is "tailnet".'
 _ADDONS_EVENT_KEYS = ("version", "waiting", "tools", "skills", "notice")
@@ -63,6 +72,9 @@ class _Typed:
         self.said: list[str] = []
         self.reply_id: str | None = None
         self.finished = False  # its final reply is published: Stop leaves it alone
+        self.private: str | None = None  # the private chat it was asked in
+        # What its replies name: {"chat": id} for a private chat, {"question": id} for an ordinary question
+        self.shown_in: dict = {}
 
 
 class NoSuchProject(LookupError):
@@ -131,9 +143,15 @@ class JarvisService:
         self._order_pending = 0
         self._order_thread: threading.Thread | None = None
         self._owner_mode: str | None = None  # set while game mode has the brain somewhere the owner didn't choose
+        self.forgotten = threading.Event()  # set once the brain has dropped the private chat that ended last
+        self.forgotten.set()
+        self._private_ended: str | None = None  # why the private chat that is ending ends ("expired"), for the page
         if chats is not None:
             chats.add_listener(lambda *_: self.publish_chats())  # every switch changes the list's open row
             chats.add_listener(lambda *_: self.publish_context())  # ... and shows that chat's figures
+            chats.add_listener(self._chat_left)  # a private chat that is left is forgotten everywhere
+            chats.on_private = self.publish_private
+            hub.private_left = chats.private_left
         self._contexts: dict[str | None, ContextSnapshot] = {}  # each chat's last measured request (memory only)
         self._announced: set[str | None] = set()  # chats whose first line was looked at (the list is told once)
         hub.on_user = self._chat_has_a_line
@@ -170,10 +188,12 @@ class JarvisService:
             self._take_notes(brain)
             self._take_context(brain)
             brain.on_switch = self.switch_brain  # voice switching ("go local") reaches the settings
+            brain.on_unrestricted = self.switch_unrestricted
             self.spotify = spotify
             self.brain = brain
             self.starting = False
             if built_with is not None and built_with != self.config:
+                self._follow_unrestricted(built_with, self.config)
                 self._follow_brain(built_with, self.config)
         # A page that connected while Jarvis was starting was shown no reminders, memories or local models, and no
         # change will tell it: show what the brain brought now.
@@ -220,12 +240,14 @@ class JarvisService:
             self.assistant.set_paused(paused)
         return self.controls()
 
-    def stop(self) -> bool:
+    def stop(self, private: str | None = None) -> bool:
         """Stop from the page: end every typed answer (its reply finished with the words so far) and the voice
         answer or announcement being thought or said. True if anything was cut short. It only sets events that
-        belong to one answer: it never takes the project, settings or switching locks."""
+        belong to one answer: it never takes the project, settings or switching locks.
+
+        `private`: only what was asked in that private chat (it is ending); other chats' answers go on."""
         with self._lock:
-            typed = list(self._typed)
+            typed = [t for t in self._typed if private is None or t.private == private]
         stopped = False
         for t in typed:
             with t.lock:
@@ -234,12 +256,13 @@ class JarvisService:
                 t.stop.set()
                 stopped = True
                 if t.said:
-                    self.hub.reply(" ".join(t.said), [], done=True, reply_id=t.reply_id)
+                    self.hub.reply(shown(t.said), [], done=True, reply_id=t.reply_id, **t.shown_in)
                     t.finished = True
-        if self.assistant is not None and self.assistant.stop_answer():
+        only = () if private is None else (private,)
+        if self.assistant is not None and self.assistant.stop_answer(*only):
             stopped = True
         if stopped:
-            self.hub.state(self._assistant_state())
+            self.hub.state(self._page_state())  # another chat's answer may still be on its way
         return stopped
 
     def desktop_folder(self) -> Path:
@@ -248,9 +271,10 @@ class JarvisService:
     def to_recycle_bin(self, path: Path) -> None:
         (self._recycle or _default_recycle)(path)
 
-    def new_general_log(self) -> Path:
+    def new_general_log(self) -> Path | None:
         """The page log of a general chat: the open one if it is general, else a new one is started (a project's
-        chat must not be what a leaving project's unfinished replies fall back to)."""
+        chat must not be what a leaving project's unfinished replies fall back to). None while a private chat is
+        open: it has no page log."""
         chats = self.chats
         if chats is None:
             return self.config.data_dir / "history.jsonl"
@@ -301,35 +325,195 @@ class JarvisService:
         show()
         return True
 
+    # --- the private chat -------------------------------------------------------
+    def private_event(self) -> dict:
+        """The `private` event: whether the open chat is a private one, and the seconds left before it is erased."""
+        chats = self.chats
+        left = chats.private_left() if chats is not None else None
+        on = left is not None
+        return {"type": "private", "on": on, "chat": chats.current().id if on else None, "left": left,
+                "idle": PRIVATE_IDLE_S}
+
+    def publish_private(self) -> None:
+        """Called by the chat store when a private chat starts, ends or has activity: never raises."""
+        try:
+            event = self.private_event()
+            if not event["on"] and self._private_ended is not None:
+                event["ended"] = self._private_ended
+            self.hub.publish(event)
+        except Exception:  # noqa: BLE001 - a count-down must never break a chat
+            log.exception("could not publish the private chat's state")
+
+    def _private_chats(self):
+        if self.chats is None:
+            raise ValueError("Chats aren't available right now.")
+        return self.chats
+
+    def start_private(self) -> dict:
+        """The page's toggle, on: a new, empty private chat is open (a general chat: an open project is closed
+        first). With one open already, nothing changes."""
+        chats = self._private_chats()
+        with self.project_lock:
+            with from_page():
+                store, tools = self.project_store, self.project_tools
+                if store is not None and store.current() is not None and not chats.current().private:
+                    if tools is not None:
+                        tools.close()
+                    else:
+                        store.close()
+                info = chats.start_private()
+        return {"id": info.id, "private": True}
+
+    def end_private(self) -> dict:
+        """The page's toggle, off: the private chat is erased now (an answer still being written in it is stopped)
+        and a new ordinary chat is open. With none open, nothing changes."""
+        chats = self._private_chats()
+        private = chats.private_id()
+        if private is not None:
+            self.stop(private)
+            with from_page():
+                chats.end_private()
+        return {"id": chats.current().id, "private": False}
+
+    def touch_private(self, chat_id: str) -> None:
+        """Typing in the private chat `chat_id` is activity. Conflict if that chat has ended."""
+        if not self._private_chats().touch_private(chat_id):
+            raise Conflict(PRIVATE_GONE)
+
+    def check_private(self) -> bool:
+        """Erase the private chat if its ten minutes are up. Never in the middle of something: not while a typed
+        question is being answered, not while the voice loop listens, thinks or speaks, not while a turn holds the
+        brain. True if it was erased."""
+        chats = self.chats
+        if chats is None:
+            return False
+        left = chats.private_left()
+        if left is None or left > 0:
+            return False
+        with self._lock:
+            if self._typed:
+                return False
+        if self._assistant_state() != "idle":
+            return False
+        quiet = getattr(self.brain, "quiet", None)
+        self._private_ended = "expired"
+        try:
+            if quiet is None:
+                expired = chats.expire_private()
+            else:
+                with quiet() as still:
+                    expired = bool(still) and chats.expire_private()
+        finally:
+            self._private_ended = None
+        if expired:
+            self.publish_context()  # the new chat's figures: while the brain was held still they could not be worked out
+        return expired
+
+    def start_private_watch(self, every_s: float = PRIVATE_WATCH_S,
+                            stop: threading.Event | None = None) -> threading.Thread:
+        """Look at the private chat's time every `every_s` seconds, until `stop` (default: until `stop_polling`,
+        so for as long as Jarvis runs)."""
+        stop = stop or self._poll_stop
+
+        def run() -> None:
+            while not stop.wait(every_s):
+                try:
+                    self.check_private()
+                except Exception:  # noqa: BLE001 - the watch must outlive anything
+                    log.exception("the private chat's watch stumbled")
+
+        thread = threading.Thread(target=run, name="private-watch", daemon=True)
+        thread.start()
+        return thread
+
+    def _chat_left(self, old, new, _by_turn) -> None:
+        """A chat listener: a private chat that was left is forgotten by everything that held part of it. The chat
+        store and the hub have dropped theirs already; the brain's is dropped on a thread of its own, since this
+        may run on the thread of the very turn that left the chat (and the brain waits for that turn to end)."""
+        if old is None or getattr(old, "private", False) is not True or old.id == new.id:
+            return
+        self._contexts.pop(old.id, None)
+        self._announced.discard(old.id)
+        forget = getattr(self.brain, "forget_chat", None)
+        if forget is None:
+            return
+        self.forgotten.clear()
+
+        def run() -> None:
+            try:
+                forget(old.id)
+            except Exception:  # noqa: BLE001
+                log.exception("the brain could not drop the private chat")
+            finally:
+                self.forgotten.set()
+
+        threading.Thread(target=run, name="private-forget", daemon=True).start()
+
     # --- typed questions ------------------------------------------------------
 
-    def ask(self, text: str, picture=None) -> None:
+    def ask(self, text: str, picture=None, private: str | None = None) -> None:
         """Answer a typed question as text only: never spoken, never ducks the music. `picture`: a
-        jarvis.picture.Picture sent with it, which the question is about (with no text: what's in it)."""
+        jarvis.picture.Picture sent with it, which the question is about (with no text: what's in it).
+
+        `private`: the private chat the page wrote it for. Conflict(PRIVATE_GONE) if that chat has ended: what
+        was meant for a private chat is never answered, shown or saved in another."""
         text = (text or "").strip()
         if not text and picture is None:
             return
-        threading.Thread(target=self._answer_typed, args=(text, picture), name="typed", daemon=True).start()
+        if private is not None:
+            self.touch_private(private)
+        threading.Thread(target=self._answer_typed, args=(text, picture, private), name="typed",
+                         daemon=True).start()
 
-    def _answer_typed(self, text: str, picture=None) -> None:
+    def _answer_typed(self, text: str, picture=None, private: str | None = None) -> None:
         t = _Typed()
+        t.private = private
         with self._lock:
             self._typed.add(t)  # first: Stop finds it from the moment the question is shown
         try:
-            self._answer_registered(t, text, picture)
+            self._answer_registered(t, text, picture, private)
         finally:
             with self._lock:
                 self._typed.discard(t)
 
-    def _answer_registered(self, t: _Typed, text: str, picture) -> None:
-        if self.chats is not None and self.chats.before_user(text):
-            return  # "new chat": a new chat is open; nothing is logged or answered
+    def _answer_registered(self, t: _Typed, text: str, picture, private: str | None = None) -> None:
+        # What was written for a private chat goes on only while that chat is the open one: the store checks it as
+        # it takes the question, the hub as it shows it and its replies, the brain as its turn starts.
+        if self.chats is not None:
+            try:
+                if self.chats.before_user(text, **({} if private is None else {"private": private})):
+                    return  # "new chat": a new chat is open; nothing is logged or answered
+            except LookupError:
+                log.info("a question for a private chat that has ended was dropped")
+                return
+            if private is None:  # the page did not say (it had not heard yet): the store knows which chat took it
+                took = getattr(self.chats, "asked_in_private", None)
+                took = took() if callable(took) else None
+                private = took if isinstance(took, str) else None
+        t.private = private
+        # no value of a private turn reaches the log, to this thread's last line (an error's text included)
+        with hold_private() if private is not None else nullcontext():
+            self._answer_taken(t, text, picture, private)
+
+    def _answer_taken(self, t: _Typed, text: str, picture, private: str | None) -> None:
+        """The question is taken (the chat store has it): show it, ask the brain, show the answer."""
+        bound = {} if private is None else {"private": private}
+        if private is None and self.chats is not None:
+            asked_in = getattr(self.chats, "asked_in", None)
+            asked_in = asked_in() if callable(asked_in) else None
+            bound = {"asked_in": asked_in} if isinstance(asked_in, str) else {}
+        shown_in = t.shown_in = {} if private is None else {"chat": private}
         if picture is None:
-            self.hub.user(text, "typed")
+            shown_as = self.hub.user(text, "typed", **shown_in)
         else:
-            self.hub.user(text or DEFAULT_QUESTION, "typed", picture=True)
+            shown_as = self.hub.user(text or DEFAULT_QUESTION, "typed", picture=True, **shown_in)
+        if private is not None and shown_as is None:
+            log.info("a question for a private chat that has ended was dropped")
+            return  # its chat ended a moment ago: not shown, not answered, nothing kept
+        if "asked_in" in bound:
+            shown_in = t.shown_in = {"question": shown_as}
         if self.starting or self.brain is None:
-            self.hub.reply(self._not_ready() or STILL_STARTING, [], done=True)
+            self.hub.reply(self._not_ready() or STILL_STARTING, [], done=True, **shown_in)
             self.hub.state(self._page_state(exclude=t))
             return
         self.hub.state("thinking")
@@ -337,15 +521,15 @@ class JarvisService:
         try:
             if t.stop.is_set():
                 return  # stopped before the brain was asked: it never is
-            turn = (self.brain.respond(text, stop=t.stop, result=result) if picture is None
-                    else self.brain.respond(text, stop=t.stop, result=result, picture=picture))
+            turn = (self.brain.respond(text, stop=t.stop, result=result, **bound) if picture is None
+                    else self.brain.respond(text, stop=t.stop, result=result, picture=picture, **bound))
             try:
                 for sentence in turn:
                     with t.lock:
                         if t.stop.is_set():
                             break
                         t.said.append(sentence)
-                        t.reply_id = self.hub.reply(" ".join(t.said), [], done=False, reply_id=t.reply_id)
+                        t.reply_id = self.hub.reply(shown(t.said), [], done=False, reply_id=t.reply_id, **shown_in)
             finally:
                 close = getattr(turn, "close", None)
                 if close is not None:
@@ -353,9 +537,10 @@ class JarvisService:
             with t.lock:
                 if t.stop.is_set():
                     return
-                final = " ".join(t.said) or result.get("silent_text") or ""
+                final = shown(t.said) or result.get("silent_text") or ""
                 if final:
-                    self.hub.reply(final, list(result.get("links") or []), done=True, reply_id=t.reply_id)
+                    self.hub.reply(final, list(result.get("links") or []), done=True, reply_id=t.reply_id,
+                                   **shown_in)
                 t.finished = True
             if result.get("silent_text"):
                 self.refresh_now_playing()
@@ -363,7 +548,7 @@ class JarvisService:
             log.exception("typed question failed")
             with t.lock:
                 if not t.stop.is_set():  # a stopped answer was already finished by Stop
-                    self.hub.reply(APOLOGY, [], done=True, reply_id=t.reply_id)
+                    self.hub.reply(APOLOGY, [], done=True, reply_id=t.reply_id, **shown_in)
                     t.finished = True
         finally:
             self.hub.state(self._page_state(exclude=t))
@@ -450,6 +635,8 @@ class JarvisService:
         if chats is None or not saved:
             return
         path, project = chats.history_path(chat_id), chats.info(chat_id).project
+        if path is None:  # a private chat has no page log (and the memory pass never reads one)
+            return
         for s in saved:
             self.hub.add_note(path, project, {
                 "id": uuid.uuid4().hex[:12], "role": "note", "kind": "remembered", "text": f"Remembered: {s.text}",
@@ -464,6 +651,8 @@ class JarvisService:
         if not isinstance(chat_id, str) or not CHAT_ID.fullmatch(chat_id):  # "C:" would leave the data folder
             raise ValueError("That isn't a chat.")
         path = chats.history_path(chat_id)
+        if path is None:  # a private chat: nothing is ever remembered from it, so there is nothing to undo
+            raise ValueError("That one is already gone")
         with self._undo_lock:
             note = self.hub.note(path, note_id)
             if note is None or note.get("kind") != "remembered":
@@ -709,7 +898,31 @@ class JarvisService:
     def settings(self) -> dict:
         installed = self.ollama.installed() if self.ollama is not None else []
         return {**{key: getattr(self.config, key) for key in EDITABLE}, "voices": list(VOICES),
-                "local_models": installed, "version": __version__}
+                "local_models": installed, "unrestricted_ready": self._can_unrestrict(), "version": __version__}
+
+    def _can_unrestrict(self) -> bool:
+        """Whether the local engine has the unrestricted add-on (Ollama never does)."""
+        can = getattr(self.ollama, "can_unrestrict", None)
+        return can is not None and can() is True
+
+    def _local_line(self) -> str:
+        return FREE_ON if self.config.unrestricted and self._can_unrestrict() else LOCAL_ON
+
+    def switch_unrestricted(self, on: bool) -> str:
+        """A spoken or typed "go unrestricted" (local mode too, if it is off) / "back to normal". Returns the line
+        Jarvis says."""
+        with self._settings_lock:
+            if on and not self._can_unrestrict():
+                return NOT_SET_UP
+            changes = {} if self.config.unrestricted is on else {"unrestricted": on}
+            if on and self.config.brain_mode != "local":
+                changes["brain_mode"] = "local"
+            if not changes:
+                return ALREADY_FREE if on else ALREADY_NORMAL
+            self._apply(changes, save=True)
+        if "brain_mode" in changes:
+            self._owner_switched()  # outside the lock, as in switch_brain
+        return FREE_ON if on else FREE_OFF
 
     def switch_brain(self, mode: str, temporary: bool = False) -> str:
         """A spoken or typed "go local" / "back to Claude". Returns the line Jarvis says.
@@ -720,14 +933,14 @@ class JarvisService:
                 self._owner_mode = self.config.brain_mode  # what the owner chose; config.toml still says so
             if mode == self.config.brain_mode and self._owner_mode is not None and not temporary:
                 self._apply({"brain_mode": mode}, save=True)  # the owner's word during a game: keep it for a restart
-                line = LOCAL_ON if mode == "local" else API_ON
+                line = self._local_line() if mode == "local" else API_ON
             elif mode == self.config.brain_mode:
                 if mode == "local" and self.ollama is not None:
                     self.ollama.ensure(self.config.local_model)  # quietly fixes a stopped Ollama
                 line = ALREADY_LOCAL if mode == "local" else ALREADY_API
             else:
                 self._apply({"brain_mode": mode}, save=not temporary, temporary=temporary)
-                line = LOCAL_ON if mode == "local" else API_ON
+                line = self._local_line() if mode == "local" else API_ON
             if temporary and mode == self._owner_mode:
                 self._owner_mode = None  # game mode is back where the owner had it
         if not temporary:
@@ -743,6 +956,8 @@ class JarvisService:
 
     def update_settings(self, changes: dict) -> dict:
         """Check, save to config.toml, then apply to the running Jarvis. ValueError changes nothing."""
+        if changes.get("unrestricted") is True and not self._can_unrestrict():
+            raise ValueError(NOT_SET_UP)
         settings = self._apply(changes, save=True)
         if "brain_mode" in changes:
             self._owner_switched()
@@ -766,11 +981,17 @@ class JarvisService:
                 self.wake.threshold = new.wake_threshold
             if self.speaker is not None and new.tts_voice != old.tts_voice:
                 self.speaker.set_voice(new.tts_voice)
+            self._follow_unrestricted(old, new)  # first: a model loaded by the next line starts the right way
             self._follow_brain(old, new, temporary=temporary)
         settings = self.settings()
         self.hub.publish({"type": "settings", **settings})
         log.info("settings changed: %s", sorted(changes))
         return settings
+
+    def _follow_unrestricted(self, old: Config, new: Config) -> None:
+        follow = getattr(self.ollama, "set_unrestricted", None)
+        if old.unrestricted != new.unrestricted and follow is not None:
+            follow(new.unrestricted)  # with the add-on gone too: "off" must reach a server that still has it
 
     def _follow_brain(self, old: Config, new: Config, temporary: bool = False) -> None:
         """Keep the speech model and the local engine out of each other's way in graphics memory (background, never

@@ -15,7 +15,7 @@ def test_every_tool_and_web_search_is_in_exactly_one_area():
     listed = all_listed()
     assert len(listed) == len(set(listed)), "an area lists a name twice, or two areas share one"
     assert set(listed) == {t["name"] for t in TOOLS} | {"web_search"}
-    assert len(listed) == 44
+    assert len(listed) == 45
 
 
 def test_the_two_draft_tools_have_their_own_area():
@@ -80,3 +80,8 @@ def test_an_unknown_name_is_skipped_and_an_unlisted_tool_goes_to_other(monkeypat
 def test_builtin_never_raises(monkeypatch):
     monkeypatch.setattr(tool_areas, "AREAS", {"Broken": None})
     assert isinstance(tool_areas.builtin(), list)
+
+
+def test_cad_simulate_is_listed_with_solidworks_and_works_locally():
+    area = next(a for a in tool_areas.builtin() if a["area"] == "SolidWorks")
+    assert any(t["name"] == "cad_simulate" and t["local"] for t in area["tools"])

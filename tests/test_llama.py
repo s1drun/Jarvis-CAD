@@ -1,3 +1,4 @@
+import json
 import logging
 import subprocess
 from unittest.mock import MagicMock
@@ -5,7 +6,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from jarvis.llama import LlamaServer
+from jarvis.llama import LlamaServer, command_line
 
 URL = "http://127.0.0.1:8081"
 EXE = r"C:\llama\llama-server.exe"
@@ -403,8 +404,8 @@ def test_see_with_a_projector_asks_llama_server_and_leaves_ollama_alone():
     vision.see.assert_not_called()
     (request,) = health.requests
     body = json.loads(request.content)
-    assert request.method == "POST" and request.extensions["timeout"]["read"] == 60.0
-    assert body["max_tokens"] == 160 and body["stream"] is False
+    assert request.method == "POST" and request.extensions["timeout"]["read"] == 90.0
+    assert body["max_tokens"] == 560 and body["stream"] is False
     assert body["messages"] == [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": [
@@ -514,3 +515,219 @@ def test_an_on_ready_that_fails_is_logged_and_the_start_still_counts(caplog):
     server.on_ready = boom
     assert server.start() is True
     assert "ready callback failed" in caplog.text
+
+
+def test_see_can_ask_for_a_longer_answer_and_waits_longer_for_it():
+    import json
+    health = VisionHealth(reply=answer("- Views: top and side."))
+    server, _, _ = make(health, mmproj=MMPROJ)
+    assert server.see("m", "s", "q", "QUJD", max_tokens=1500) == "- Views: top and side."
+    (request,) = health.requests
+    assert json.loads(request.content)["max_tokens"] == 1500 and request.extensions["timeout"]["read"] == 180.0
+
+
+def test_see_without_a_projector_passes_the_longer_answer_on_to_ollama():
+    vision = MagicMock()
+    vision.see.return_value = "ok"
+    server, _, _ = make(VisionHealth(reply=answer("unused")), vision=vision)
+    assert server.see("qwen2.5vl:7b", "s", "q", "b", max_tokens=1500) == "ok"
+    vision.see.assert_called_once_with("qwen2.5vl:7b", "s", "q", "b", max_tokens=1500)
+
+
+
+def test_a_spoken_answer_asks_llama_server_not_to_think_and_a_long_description_lets_it():
+    # live 2026-12-17: thinking used up all 160 tokens of a spoken picture answer; enable_thinking is honoured
+    import json
+    health = VisionHealth(reply=answer("A sketch, sir."))
+    server, _, _ = make(health, mmproj=MMPROJ)
+    server.see("m", "s", "q", "QUJD")
+    server.see("m", "s", "q", "QUJD", max_tokens=1500)
+    short, long_ = (json.loads(r.content) for r in health.requests)
+    # live 2026-12-27: Muse can't turn thinking off, so each answer came back empty and was asked twice (77 s).
+    # With little thinking and room for it: 35 s, at most 189 tokens in nine answers
+    assert short["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "low"}
+    assert short["max_tokens"] == 160 + 400
+    assert "chat_template_kwargs" not in long_ and long_["max_tokens"] == 1500
+
+
+
+def test_a_long_description_can_be_asked_for_without_thinking():
+    # live 2026-12-17: thinking used most of 3,000 tokens and the description to build from was cut off mid-line
+    import json
+    health = VisionHealth(reply=answer("- Views: two."))
+    server, _, _ = make(health, mmproj=MMPROJ)
+    server.see("m", "s", "q", "QUJD", max_tokens=3000, think=False)
+    body = json.loads(health.requests[0].content)
+    assert body["chat_template_kwargs"] == {"enable_thinking": False} and body["max_tokens"] == 3000
+
+
+def test_ollama_vision_takes_the_think_flag_too():
+    vision = MagicMock()
+    vision.see.return_value = "ok"
+    server, _, _ = make(VisionHealth(reply=answer("unused")), vision=vision)
+    server.see("qwen2.5vl:7b", "s", "q", "b", max_tokens=3000, think=False)
+    vision.see.assert_called_once_with("qwen2.5vl:7b", "s", "q", "b", max_tokens=3000)
+
+
+# --- the unrestricted add-on (a LoRA) -------------------------------------------------------------
+LORA = r"C:\m\uncensored.gguf"
+
+
+class LoraServer(FakeHealth):
+    """/health plus /lora-adapters, remembering each strength it was told."""
+
+    def __init__(self, state="down", status=200, addon=LORA):
+        super().__init__(state)
+        self.scales, self.status, self.addon = [], status, addon
+
+    def handler(self, request):
+        if request.url.path == "/lora-adapters" and self.state == "ok":
+            if request.method == "GET":
+                scale = self.scales[-1] if self.scales else 0.0
+                return httpx.Response(200, json=[{"id": 0, "path": self.addon, "scale": scale}] if self.addon else [])
+            if self.status == 200:
+                self.scales.append(json.loads(request.content)[0]["scale"])
+            return httpx.Response(self.status, json={"success": True})
+        return super().handler(request)
+
+
+def lora(health=None, **kw):
+    kw.setdefault("lora_found", lambda path: True)
+    return make(health or LoraServer(), lora=LORA, lora_scale=1.1, **kw)
+
+
+def test_the_addon_is_loaded_but_not_applied_by_the_command_line():
+    cmd = command_line(EXE, "-m q.gguf", URL, lora=LORA)
+    i = cmd.index("--lora")
+    assert cmd[i:i + 3] == ["--lora", LORA, "--lora-init-without-apply"] and i < cmd.index("--host")
+    assert "--lora" not in command_line(EXE, "-m q.gguf", URL)
+
+
+@pytest.mark.parametrize("on, scale", [(True, [1.1]), (False, [])])  # it starts at 0
+def test_the_strength_is_set_before_the_model_counts_as_ready(on, scale):
+    health = LoraServer()
+    popen, _ = launching(health)
+    server, *_ = lora(health, popen=popen, unrestricted=on)
+    seen = []
+    server.on_ready = lambda: seen.append(list(health.scales))
+    assert server.start()
+    assert seen == [scale]
+
+
+def test_switching_while_it_runs_sets_the_strength_and_tells_the_brain():
+    server, health, _ = lora(LoraServer("ok"))
+    told = MagicMock()
+    server.on_retuned = told
+    server.set_unrestricted(True)
+    server.set_unrestricted(False)
+    assert health.scales == [1.1, 0.0] and told.call_count == 2
+
+
+def test_switching_while_it_is_stopped_waits_for_the_next_start():
+    health = LoraServer()
+    popen, _ = launching(health)
+    server, *_ = lora(health, popen=popen)
+    server.set_unrestricted(True)
+    assert health.scales == [] and not popen.called
+    assert server.start() and health.scales == [1.1]
+
+
+def test_a_strength_that_was_refused_is_logged_and_tried_again(caplog):
+    health = LoraServer("ok", status=500)
+    server, *_ = lora(health)
+    told = server.on_retuned = MagicMock()
+    server.set_unrestricted(True)
+    assert "unrestricted" in caplog.text and not told.called
+    health.status = 200
+    assert server.start() and health.scales == [1.1]
+    assert server.start() and health.scales == [1.1]  # once is enough
+
+
+def test_a_missing_addon_file_starts_the_normal_model(caplog):
+    health = LoraServer()
+    popen, _ = launching(health)
+    health.addon = None
+    server, *_ = lora(health, popen=popen, unrestricted=True, lora_found=lambda path: False)
+    assert not server.can_unrestrict()
+    assert server.start()
+    assert "--lora" not in popen.call_args[0][0] and health.scales == [] and LORA in caplog.text
+
+
+def test_without_an_addon_nothing_is_asked_of_the_server():
+    server, health, _ = make(LoraServer("ok"))
+    server.set_unrestricted(True)
+    assert server.start() and health.scales == [] and not server.can_unrestrict()
+
+
+def test_a_server_someone_else_started_is_asked_what_it_has_each_time():
+    server, health, _ = lora(LoraServer("ok"), unrestricted=True)
+    assert server.start() and health.scales == [1.1]
+    health.scales.clear()  # theirs was restarted: normal again
+    assert server.start() and health.scales == [1.1]
+
+
+@pytest.mark.parametrize("addon", [None, r"D:\other\style.gguf"])
+def test_a_server_without_this_addon_is_left_alone(addon, caplog):
+    server, health, _ = lora(LoraServer("ok", addon=addon))
+    server.set_unrestricted(True)
+    assert health.scales == [] and "doesn't have" in caplog.text
+
+
+def test_stopping_forgets_what_the_server_was_told():
+    health = LoraServer()
+    popen, _ = launching(health)
+    server, *_ = lora(health, popen=popen, unrestricted=True)
+    assert server.start() and health.scales == [1.1]
+    server.release()
+    health.state = "down"
+    health.scales.clear()
+    assert server.start() and health.scales == [1.1]
+
+
+def test_an_addon_that_keeps_the_server_from_starting_is_left_out(caplog):
+    health = LoraServer()
+    good, _ = launching(health)
+
+    def popen(cmd, **kw):
+        if "--lora" in cmd:
+            bad = FakeProc()
+            bad.returncode = 1
+            return bad
+        health.addon = None
+        return good(cmd, **kw)
+    server, *_ = lora(health, popen=popen, unrestricted=True)
+    assert server.can_unrestrict()
+    assert server.start() and not server.can_unrestrict()
+    assert "add-on" in caplog.text
+
+
+def test_a_server_that_cannot_start_either_way_doesnt_blame_the_addon():
+    def popen(cmd, **kw):
+        bad = FakeProc()
+        bad.returncode = 1
+        return bad
+    server, *_ = lora(LoraServer(), popen=popen)
+    assert not server.start() and server.can_unrestrict()
+
+
+def test_back_to_normal_works_when_the_file_went_missing_meanwhile():
+    there = [True]
+    health = LoraServer()
+    popen, _ = launching(health)
+    server, *_ = lora(health, popen=popen, unrestricted=True, lora_found=lambda path: there[0])
+    assert server.start()
+    there[0] = False
+    server.set_unrestricted(False)
+    assert health.scales == [1.1, 0.0]
+
+
+def test_a_strength_that_failed_is_set_before_the_next_request():
+    health = LoraServer()
+    popen, _ = launching(health)
+    server, *_ = lora(health, popen=popen)
+    assert server.start()
+    health.status = 500
+    server.set_unrestricted(True)
+    health.status = 200
+    server.touch()  # the brain, about to ask
+    assert health.scales == [1.1]

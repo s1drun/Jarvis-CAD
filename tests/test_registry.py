@@ -19,7 +19,7 @@ def test_tools_are_strict():
             "open_app", "close_app", "open_website", "pc_volume", "media_key", "lock_pc", "morning_briefing", "look_at_screen",
             "calendar_events", "calendar_add", "calendar_remove", "calendar_next", "cad_status", "cad_build",
             "cad_export", "cad_assembly", "cad_calc", "cad_api", "cad_lookup", "cad_view", "note", "project",
-            "project_picture", "draft_tool", "draft_skill"} == names
+            "project_picture", "cad_simulate", "draft_tool", "draft_skill"} == names
     for t in TOOLS:
         wanted = bool(t["input_schema"]["properties"]) and not t["name"].startswith(("calendar_", "cad_", "note", "project", "draft_"))
         assert t.get("strict", False) is wanted
@@ -308,7 +308,7 @@ def test_cad_tools_are_not_strict_and_build_takes_one_step_or_a_list():
     # The strict budget (20 tools, 16 union parameters) is spent; the CAD tools take a loose set of arguments.
     cad = {t["name"]: t for t in TOOLS if t["name"].startswith("cad_")}
     assert set(cad) == {"cad_status", "cad_build", "cad_export", "cad_assembly", "cad_calc", "cad_api",
-                        "cad_lookup", "cad_view"}
+                        "cad_lookup", "cad_view", "cad_simulate"}
     assert not any(t.get("strict") for t in cad.values())
     build = cad["cad_build"]["input_schema"]
     assert build["required"] == []  # either action or steps
@@ -316,7 +316,7 @@ def test_cad_tools_are_not_strict_and_build_takes_one_step_or_a_list():
         "new_project", "new_part", "sketch", "sketch_rectangle", "sketch_circle", "extrude", "cut", "revolve", "hole", "fillet",
         "chamfer", "shell", "plane", "axis", "helix", "sweep", "loft", "thread", "cosmetic_thread", "hole_wizard", "rib", "draft", "dome", "text", "pattern",
         "mirror",
-        "set_dimension", "material", "save", "undo"]
+        "set_dimension", "material", "save", "undo", "delete"]
     assert build["properties"]["steps"]["items"] == {"type": "object"}
     for key in ("shapes", "near", "reverse", "angle", "cut", "offset", "name", "value", "features", "count",
                 "around", "step"):
@@ -451,3 +451,56 @@ def test_the_draft_tools_say_software_first():
     assert "strict" not in draft_tool and "strict" not in draft_skill
     assert len(json.dumps(draft_tool, ensure_ascii=False)) == 2227
     assert len(json.dumps(draft_skill, ensure_ascii=False)) == 1155
+
+
+def test_cad_script_is_a_local_only_tool_dispatched_with_the_turns_failed_runs():
+    from jarvis.tools.registry import LOCAL_ONLY_TOOLS, TurnExtras, run_tool
+    assert [t["name"] for t in LOCAL_ONLY_TOOLS] == ["cad_script"]
+    assert "cad_script" not in {t["name"] for t in TOOLS}
+    cad = MagicMock()
+    cad.script.return_value = Changed("Built Plate: 80 x 50 x 5 mm, one solid.")
+    c = ctx()
+    c.cad = cad
+    out = run_tool("cad_script", {"name": "Plate"}, c, TurnExtras(cad_failed_runs=2))
+    cad.script.assert_called_once_with({"name": "Plate"}, 2)
+    assert out.changed is True and out.content.startswith("Built Plate")
+    cad.script.return_value = "The script stopped with a NameError. Run 1 of 4."
+    assert run_tool("cad_script", {}, c).changed is False
+    c.cad = None
+    assert "isn't available" in dispatch("cad_script", {}, c)
+
+
+class _SimRecorder:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def run(self, args, last_part=None):
+        self.calls.append((args, last_part))
+        return Changed("ok")
+
+
+def test_cad_simulate_goes_to_the_simulate_tool_with_the_last_part():
+    from jarvis.tools.registry import TurnExtras, run_tool
+    calls = []
+    c = ToolContext(spotify=None, config=Config(), simulate=_SimRecorder(calls))
+    out = run_tool("cad_simulate", {"action": "status"}, c, TurnExtras(cad_last_part="Bracket"))
+    assert calls == [({"action": "status"}, "Bracket")]
+    assert out.content == "ok" and out.changed is True
+    run_tool("cad_simulate", {"action": "stop"}, c)
+    assert calls[-1] == ({"action": "stop"}, None)
+
+
+def test_without_the_simulate_tool_it_is_not_set_up():
+    assert dispatch("cad_simulate", {"action": "start"}, ToolContext(spotify=None, config=Config())) == \
+        "Simulations aren't set up on this PC, sir."
+
+
+def test_a_simulate_value_error_is_said_as_is():
+    class Bad:
+        def run(self, args, last_part=None):
+            raise ValueError("Which face, sir?")
+    assert dispatch("cad_simulate", {}, ToolContext(spotify=None, config=Config(), simulate=Bad())) == "Which face, sir?"
+
+
+def test_the_context_carries_an_announce_callback():
+    assert ToolContext(spotify=None, config=Config()).announce is None

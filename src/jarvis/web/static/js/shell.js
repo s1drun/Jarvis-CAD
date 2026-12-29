@@ -14,6 +14,11 @@ const MORE_VIEWS = ["memory", "tools", "settings"];
 const OFFLINE_TEXT = "Jarvis can't be reached. Trying again…";
 let refused = false;
 
+// What the mode chip says. Unrestricted only while the local model really answers that way.
+export function modeName(s) {
+  if (!s || s.brain_mode !== "local") return "Claude";
+  return s.unrestricted === true && s.unrestricted_ready === true ? "Unrestricted" : "Local";
+}
 const isLocal = () => !!state.settings && state.settings.brain_mode === "local";
 
 // --- navigation ------------------------------------------------------------------------------------
@@ -65,12 +70,12 @@ function paintMode() {
   const model = state.settings && typeof state.settings.local_model === "string" ? state.settings.local_model : "";
   for (const chip of [$("mode-chip"), $("nav-mode")]) { // the Now panel's chip and the More sheet's
     chip.querySelector("use").setAttribute("href", local ? "#i-chip" : "#i-cloud");
-    chip.querySelector(".mode-name").textContent = local ? "Local" : "Claude";
+    chip.querySelector(".mode-name").textContent = modeName(state.settings);
     chip.title = local ? model || "Local" : "Thinking with Claude (online)";
   }
 
   const flags = [state.controls.muted ? "Mic off" : null, state.controls.paused ? "Paused" : null].filter(Boolean);
-  const mode = [icon(local ? "chip" : "cloud", "ic xs"), local ? "Local" : "Claude"];
+  const mode = [icon(local ? "chip" : "cloud", "ic xs"), modeName(state.settings)];
   // the open project, for the short layouts where the strip (and its project chip) steps aside (app.css); before
   // the flags, which the status word and the reactor's dot also show
   if (state.projects.open) mode.push(h("span", { class: "mode-proj", text: ` · ${state.projects.open}` }));

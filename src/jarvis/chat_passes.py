@@ -1,6 +1,9 @@
 """Background passes over chats: when a chat goes quiet (3 minutes with new exchanges) or is left, what it holds is
 folded into its project's record, and what it shows about the user is remembered. One worker thread, one chat at a time.
 
+A private chat is never read by the memory pass or folded into a record; only its own summary is made (local mode),
+and that is kept in memory with the chat.
+
 A pass only ever marks exchanges (`record_done_upto`, `memory_done_upto`); nothing is deleted. A pass that gave way
 (a turn is being answered, another background call is running) is tried again at the next tick; one that failed
 waits RETRY_S. Chats left unprocessed when Jarvis was closed are done after the next start (`catch_up`)."""
@@ -67,12 +70,17 @@ class Passes:
             count = len(self.chats.exchanges(chat_id))
         except LookupError:
             return False
+        if self._private(chat_id):
+            return self._summary_due(chat_id)
         project = meta.get("project")
         if project is not None and count > meta["record_done_upto"]:
             return True
         if self._summary_due(chat_id):
             return True
         return self.remember_on() and self.memory is not None and count > meta["memory_done_upto"]
+
+    def _private(self, chat_id: str) -> bool:
+        return getattr(self.chats.info(chat_id), "private", False) is True
 
     def _summary_due(self, chat_id: str) -> bool:
         wanted = getattr(self.brain, "summary_wanted", None)
@@ -126,6 +134,8 @@ class Passes:
     def _run_chat(self, chat_id: str) -> str:
         """"done", "again" (gave way), or "none" (nothing to do, or the chat or its project is gone)."""
         info = self.chats.info(chat_id)
+        if getattr(info, "private", False) is True:
+            return self._summarise(chat_id, False)  # never the memory pass, never a record: only its own summary
         if not info.saved:
             return "none"
         did = False
@@ -172,6 +182,10 @@ class Passes:
                     return "none"
                 self.chats.mark(chat_id, "record_done_upto", upto + len(batch))
                 did = True
+        return self._summarise(chat_id, did)
+
+    def _summarise(self, chat_id: str, did: bool) -> str:
+        """The last job for a chat: a local chat's summary, when one is due. `did`: an earlier job was done."""
         summarise = getattr(self.brain, "summarise_now", None)
         if summarise is not None and self._summary_due(chat_id):
             # a local chat's summary: only here, once the chat is quiet or left, never right after a turn

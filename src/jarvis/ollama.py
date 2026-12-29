@@ -139,14 +139,16 @@ class Ollama:
         """Unload, in the background, every model Jarvis loaded (or just `model`, if Jarvis loaded it)."""
         self._submit(lambda: self._release(model))
 
-    def see(self, model: str, system: str, question: str, image_b64: str) -> str:
+    def see(self, model: str, system: str, question: str, image_b64: str, max_tokens: int = VISION_MAX_TOKENS,
+            think: bool | None = None) -> str:
         """Ask a vision model about one picture, through Ollama's own chat API. ModelMissing if it isn't
-        downloaded; httpx.HTTPError if Ollama can't be reached."""
+        downloaded; httpx.HTTPError if Ollama can't be reached. `max_tokens`: longer for a description to build
+        from than for a spoken answer."""
         with self._ours_lock:
             self._ours.add(model)  # switching back to Claude unloads it too
         reply = self._http.post("/api/chat", timeout=LOAD_S, json={
             "model": model, "stream": False, "keep_alive": VISION_KEEP_ALIVE,
-            "options": {"num_predict": VISION_MAX_TOKENS},
+            "options": {"num_predict": max_tokens},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": question, "images": [image_b64]}]})
         if reply.status_code == 404:

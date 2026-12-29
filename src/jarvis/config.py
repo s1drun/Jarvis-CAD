@@ -62,7 +62,7 @@ class Config:
     llama_server: str = ""  # path to llama-server.exe
     llama_args: str = ""  # its model and options, as in the .bat file, without --host and --port
     llama_url: str = "http://127.0.0.1:8081"
-    bus_from: str = ""  # the bus stop you walk to ("Raeplats"); with bus_to empty: no bus advice at all
+    bus_from: str = ""  # the bus stop you walk to ("Your stop"); with bus_to empty: no bus advice at all
     bus_to: str = ""  # the stop you get off at ("Tartu Naitused"), by the stop's name in Tartu's timetable
     bus_places: list[str] = field(default_factory=list)  # words in a location where the bus goes (["Kampus"]); empty: advice for every event
     walk_minutes: int = 5  # from home to bus_from
@@ -73,6 +73,15 @@ class Config:
     cad_nozzle_mm: float = 0.4  # sets the smallest gear module (2.5 x nozzle) and the thinnest wall
     cad_default_module: float = 1.5  # gear module (tooth size) unless the user says another
     llama_mmproj: str = ""  # Qwen4's vision projector (mmproj .gguf): llama-server then answers screen questions itself
+    cad_python: str = r"C:\Jarvis-CAD\.venv\Scripts\python.exe"  # a venv with CadQuery: runs cad_script
+    freecad_cmd: str = ""  # FreeCAD's freecadcmd.exe: runs the simulations; empty = not set up
+    sim_max_minutes: float = 30.0  # one whole simulation study
+    sim_run_minutes: float = 15.0  # one solver run inside a study
+    sim_max_nodes: int = 400_000  # a study never starts a finer run whose mesh would pass this many nodes (the upper
+    # bound: the memory free when a study starts may lower it, see jarvis.sim.memory)
+    llama_lora: str = ""  # an add-on (LoRA .gguf) that makes the local model unrestricted; empty = not set up
+    llama_lora_scale: float = 1.1  # how strongly it is applied while `unrestricted` is on
+    unrestricted: bool = False  # the local model answers with the add-on applied
     data_dir: Path = field(default_factory=_default_data_dir)
 
     def __post_init__(self) -> None:
@@ -83,6 +92,19 @@ class Config:
         if not isinstance(self.local_vision_model, str) or not _MODEL_NAME.match(self.local_vision_model):
             raise ValueError("Local vision model must be an Ollama model name like qwen2.5vl:7b")
         self._check_llama()
+        if not isinstance(self.unrestricted, bool):
+            raise ValueError("Unrestricted must be on or off")
+        if not isinstance(self.cad_python, str) or not self.cad_python.strip():
+            raise ValueError("cad_python must be the path to the python.exe of a venv with CadQuery")
+        if not isinstance(self.freecad_cmd, str):
+            raise ValueError("freecad_cmd must be the path to FreeCAD's freecadcmd.exe")
+        for name, high in ("sim_max_minutes", 240), ("sim_run_minutes", 120):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 1 <= v <= high:
+                raise ValueError(f"{name} must be between 1 and {high} minutes")
+        v = self.sim_max_nodes
+        if isinstance(v, bool) or not isinstance(v, int) or not 10_000 <= v <= 10_000_000:
+            raise ValueError("sim_max_nodes must be a whole number between 10000 and 10000000")
         if not isinstance(self.game_mode, bool):
             raise ValueError("game_mode must be true or false")
         procs = self.game_processes
@@ -144,9 +166,14 @@ class Config:
     def _check_llama(self) -> None:
         if self.local_engine not in LOCAL_ENGINES:
             raise ValueError(f"local_engine must be one of {LOCAL_ENGINES}, got {self.local_engine!r}")
-        for name in ("llama_server", "llama_args", "llama_url", "llama_mmproj"):
+        for name in ("llama_server", "llama_args", "llama_url", "llama_mmproj", "llama_lora"):
             if not isinstance(getattr(self, name), str):
                 raise ValueError(f"{name} must be text")
+        scale = self.llama_lora_scale
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 2:
+            raise ValueError("llama_lora_scale must be a number above 0, up to 2")
+        if self.llama_lora.strip() and re.search(r"(?:^|\s)--lora", self.llama_args):
+            raise ValueError("llama_args can't have --lora when llama_lora is set: Jarvis adds it")
         try:
             url = urlsplit(self.llama_url)
             port = url.port
@@ -190,7 +217,7 @@ def _config_from(data: dict) -> Config:
 
 # Settings the interface may change. Voices: British Kokoro voices only (the pipeline speaks British English).
 EDITABLE = ("tts_voice", "wake_threshold", "home_city", "units", "audio_mode", "brain_mode", "local_model",
-            "morning_briefing", "phone_reminders", "auto_memory")
+            "unrestricted", "morning_briefing", "phone_reminders", "auto_memory")
 _VOICE = re.compile(r"^b[fm]_[a-z]+$")
 
 

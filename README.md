@@ -76,6 +76,15 @@ The first start loads the models (about 10 s). Then Jarvis says *"At your servic
 - It turns down passwords, PINs, door and alarm codes and card numbers it can spot, even if asked; still, don't tell it things like that. If you edit `memory.json` by hand and it can't be read, Jarvis moves it aside to `memory.json.bad` rather than overwrite it.
 - Saved in `memory.json` in Jarvis's data folder. Everything Jarvis remembers goes to the AI, in both modes: up to 100 memories.
 
+## Private chat
+
+- **Private** (the lock button at the top of the chat; on a phone under **⋯**, or **Private chat** on an empty chat) starts a new chat that is never saved. Nothing from it is kept: no history, no entry in the chat list, no summary, no memory (Jarvis remembers nothing from it, even if you ask), and nothing of what was said in `jarvis.log`.
+- It is erased when you leave it (another chat, a new chat, a project, the button again, or **End now**), when Jarvis closes, and after 10 minutes without a message. The strip above the chat counts down; typing, a question and an answer each start the 10 minutes again, and it is never erased in the middle of an answer. It lives in Jarvis's working memory only, never on disk, so nothing is left to find afterwards, also after a crash. A page that can't reach Jarvis (your phone out of range, or Jarvis closed) stops showing the private chat at once; if Jarvis was only out of reach, it comes back with the connection.
+- **What it can't hide:** in Claude mode your messages are still sent to Anthropic to be answered. Only local mode keeps the chat on this PC.
+- What you ask Jarvis to make there is still made and kept: a note, a timer or reminder, a calendar event, a CAD part. What Claude mode used is still counted in [Claude usage](#claude-usage) (numbers only).
+- While a private chat is open the log keeps the fixed wording of every line and leaves out its values, so an error in that time says less than usual.
+- A chat that is already saved can't be turned private: the button always starts a new one.
+
 ## Claude usage
 
 - **Settings → Claude usage** shows what Claude mode has cost: today, this month and last month, in US dollars with the number of requests, updating as you talk. The **Now** panel shows today's cost. Every request Jarvis makes to Claude is counted: answers, escalations to the bigger model, pictures and screen questions, the background update of a project's written record, and the key check in `--setup`, with their tokens, cached tokens and web searches.
@@ -227,6 +236,7 @@ The page shows the real folders above the lists, with **Open folder** (window on
 
 Jarvis can build parts in SolidWorks for you, give design ideas and criticise the part you have open. Both Claude and local mode build and export.
 
+- **New parts in local mode: one CadQuery script.** In local mode a new part ("a plate 80 by 50 mm with four 5 mm holes") is not built step by step: the local model writes one CadQuery script, which runs in its own process in the CadQuery venv (`cad_python`), is measured and checked in code (one solid, the overall size, the holes), and is repaired from the error up to three times. The part lands in the data folder's *cad_parts\<name>* (with a Jarvis project open: in that project's CAD folder, and recorded in its project.json; parts already saved are not moved) as STEP, STL, a picture and the script, and opens in SolidWorks if it is running (Jarvis never starts it). It opens as an imported solid without a feature tree: to change a size, ask again and it is rebuilt. If the fourth run fails too, Jarvis says "I couldn't finish the part, sir" and why. A whole machine or a sculpted shape gets an honest no. Claude mode builds step by step as below.
 - **Build a whole object.** "Build me a wall clock." Jarvis first says his plan in a few sentences, the parts and the main sizes, and asks whether to go ahead; only on your yes does he build it, all the steps in one go, then checks the result and tells you what he made. If a step fails he stops there and says which one ("Step 4 (fillet) didn't work: ... 3 of 5 steps are built"). A single change ("make it 5 mm thicker", "add a hole there", "round the edges") is just done, no plan.
 - **The building blocks.** Sketches of rectangles (turned to any angle), circles, polygons, slots, outlines of lines and arcs, centerlines, involute gears, racks, D-holes (one flat or two) and hexagons, each with copies around a centre (12 hour marks) or along a step (a row of holes). Extrude (one way, both ways or reversed), cut (blind or through everything), revolve around a centerline, holes, fillets, chamfers, shell, feature patterns (around the part's Y axis or along a step) and mirrors, offset planes ("Plane1, 14 mm above the top plane") to sketch on, changing any dimension by name, material from the SolidWorks library (ABS, 6061 Alloy, AISI 304 ...), save into *Documents\Jarvis CAD* (never overwriting) and undo. Sizes are in millimetres. Jarvis never writes or runs SolidWorks macros or code of his own: only these tested blocks, and the checked commands below.
 - **Whole mechanisms, for 3D printing.** "Build me a 9 to 1 gearbox." Jarvis works out the numbers first with a calculator that needs no SolidWorks (gear pairs and trains, centre distances, the angle that makes two gears' teeth mesh, bearing seats for 623 to 6001, screw clearance, self-tap, nut and heat-set insert holes for M2.5 to M5, the N20, 28BYJ-48 and NEMA 17 motors, what your nozzle can print). He says the plan: the parts, how they connect, the key numbers and the printing gaps, and waits for your yes. Then he builds every part, puts them together in an assembly (the frame fixed, shafts and gears turning on their axes, gears meshed at their ratio so dragging the input turns the whole train), runs the clash check, saves it and exports every printed part as STL. Bought parts (bearings, motors) go in as simple stand-ins with their real sizes and holes, so the clash check sees them; they are never exported.
@@ -251,6 +261,12 @@ What it needs:
   Without it Jarvis runs as always and says *"SolidWorks control needs the pywin32 package, sir: run setup again after installing it."* when you ask for SolidWorks.
 - **Nothing is clicked or typed.** Everything goes through the SolidWorks API: Jarvis never touches the SolidWorks window with the mouse or keyboard. All of the API calls live in `src/jarvis/cad/solidworks.py`; they were checked against a live SolidWorks 2026 (a wall clock built start to finish: disc, shell, 12 markers, hub, hand, revolved bezel, spindle hole, ABS, a dimension changed, saved and exported; and a two-stage 9 to 1 gearbox: plates, three shafts, four gears, six bearing stand-ins, no clashes, the input dragged half a turn turning the output 20 degrees, five STLs).
 
+## Guides
+
+- Ask how to make, build, cook, repair or set up something (*"how do I make pancakes?"*, *"guide me through changing a flat bike tyre"*, *"give me steps for a wall shelf, 80 centimetres wide"*): Jarvis says one short sentence and puts the full guide on the page, in the window and on the phone: what you need with amounts and sizes, numbered steps in order with the real figures (quantities, temperatures, times, settings) and how to tell a step has worked, then what to watch out for. The guide is written on the page as it comes and is not read aloud.
+- A small question (*"how long do I boil an egg?"*) gets the short spoken answer, as before.
+- It is the same in Claude mode and in local mode, spoken or typed. The chat keeps the whole guide, so *"what was step two?"* is answered from it.
+
 ## Morning briefing
 
 - **When you sit down at the PC in the morning** (between 5 am and noon, after being away: the PC was asleep, Jarvis has just started, or there was no key press or mouse move for half an hour), Jarvis gives a short briefing by itself: *"Good morning, sir. It's Saturday, the 5th of December. In Tartu it's minus 3 and overcast, with a high of 1 today. Snow or rain is likely from 2 pm. On your list today: call mum at 6 pm."*
@@ -263,7 +279,7 @@ What it needs:
 ## Google Calendar
 
 - **"What's in my calendar this week?"**, "do I have anything on Monday?": the first few events, with day and time. This (and the morning briefing) covers every calendar ticked in Google Calendar, such as a school timetable subscribed under "Other calendars".
-- **"What's my next lesson?"**, "when's my next class?", "what's next?": the next timed event that hasn't ended (within a week) with its time and place. With `bus_from` and `bus_to` set (see the settings table; Tartu city buses, timetable from the public ticket-site API, nothing personal is sent) it also says which bus to take and when to leave home, e.g. *"Take the 31R at 10:02 am from Raeplats; leave home by 9:57 am."* The morning briefing says the same for the first event of the day. Without those settings Jarvis just gives time and place.
+- **"What's my next lesson?"**, "when's my next class?", "what's next?": the next timed event that hasn't ended (within a week) with its time and place. With `bus_from` and `bus_to` set (see the settings table; Tartu city buses, timetable from the public ticket-site API, nothing personal is sent) it also says which bus to take and when to leave home, e.g. *"Take the 31R at 10:02 am from Your stop; leave home by 9:57 am."* The morning briefing says the same for the first event of the day. Without those settings Jarvis just gives time and place.
 - **"Add a presentation on Monday at 6 pm"**: added to your own (main) calendar, whatever else is ticked, one hour long unless you say otherwise. With no time ("dentist on Friday") it's an all-day event.
 - **"Remove the presentation"**: Jarvis asks *"Remove presentation at 6 pm on Monday, sir?"* and removes it only if you say yes ("yes", "yeah", "go ahead"). "No", "never mind" or anything else keeps it. Events with other people on them are never removed: do those in Google Calendar. Removing only works on events in your own calendar: lessons or anything from another ticked calendar are never removed.
 - **After updating Jarvis, run setup once more** (step 7 below): reading the other calendars needs one extra permission. Until then Jarvis keeps reading only your own calendar and logs a warning.
@@ -370,6 +386,15 @@ In double quotes a path needs doubled backslashes (`"C:\\llama\\llama-server.exe
 
 Local mode then keeps the last 20 turns of the conversation (6 with Ollama), since the context is bigger. Screen vision uses the Ollama vision model (`local_vision_model`), which Jarvis starts when you ask about the screen, unless `llama_mmproj` is set: that is the vision projector Qwen4 ships with (the `mmproj-BF16.gguf` file next to the model; a `llama_args` containing `--mmproj` is refused, as Jarvis adds it). With it llama-server answers screen questions itself, no Ollama is started, and the projector costs about 0.9 GB more graphics memory. The llama-server must have a Claude-compatible `/v1/messages` endpoint and `/health` (current builds do).
 
+#### Unrestricted answers
+
+Some models have a small add-on (a LoRA `.gguf`, a few MB) that stops them refusing questions. Set `llama_lora` to one made for exactly the model in `llama_args`, and restart Jarvis:
+
+- **"Go unrestricted"** applies it, and turns local mode on if it was off. **"Go restricted"** or **"back to normal"** takes it off again. **Settings > Brain > Local answers** has the same choice.
+- The model isn't reloaded, but it reads its instructions again, so the first answer after a switch can take about ten seconds longer.
+- The choice is kept when Jarvis restarts, and the page shows **Unrestricted** instead of **Local** while it answers that way.
+- Claude is not affected, and neither are Jarvis's own checks (he still asks before removing an event). An unrestricted model isn't more often right, and it may be easier to trick with instructions hidden in text it reads.
+
 ## Game mode
 
 When a game starts, Jarvis moves to Claude by himself and frees the graphics card; when the game has been closed for 30 seconds, he goes back to the local model, if that is where he was. He says nothing and never touches the game: he only looks at the list of running programs every 10 seconds.
@@ -378,6 +403,7 @@ When a game starts, Jarvis moves to Claude by himself and frees the graphics car
 - **Anti-cheat games count too:** BattlEye and EasyAntiCheat hide a game's folder from other programs, so Jarvis also knows each game folder's programs by name (`aces.exe` is War Thunder).
 - **He knows what you're playing:** while a game runs, "how do I bind flaps?" is about that game, and Claude looks up the current answer on the web first.
 - **Temporary:** the switch is not saved to `config.toml`. If Jarvis restarts during a game, he starts in the mode you chose.
+- **A private chat stays where it is:** while a [private chat](#private-chat) is open in local mode, a game doesn't move Jarvis to Claude; he moves once that chat has ended.
 - **Your choice wins:** if you switch yourself during the game (by voice or in Settings), game mode leaves it as you set it, and doesn't switch back afterwards.
 - **Turn it off:** `game_mode = false` in `config.toml`. **Add a game** Jarvis doesn't find (installed elsewhere): `game_processes = ["Cyberpunk2077.exe"]`.
 
@@ -411,13 +437,16 @@ Copy `config.example.toml` to `config.toml` (setup creates it with your city). T
 | `llama_server` | `""` | path to `llama-server.exe`; needed when `local_engine = "llama"` (file-only) |
 | `llama_args` | `""` | the model and options for it, as in your bat file, without `--host`/`--port` (file-only) |
 | `llama_mmproj` | `""` | path to Qwen4's vision projector (e.g. `...\mmproj-BF16.gguf` next to the model); llama-server then looks at the screen itself instead of Ollama; about 0.9 GB more graphics memory (file-only) |
+| `llama_lora` | `""` | path to an add-on (LoRA `.gguf`) that makes the local model unrestricted; needs `local_engine = "llama"` (file-only) |
+| `llama_lora_scale` | `1.1` | how strongly it is applied, above 0 and up to 2 (file-only) |
+| `unrestricted` | `false` | `true`: the local model answers with that add-on |
 | `llama_url` | `"http://127.0.0.1:8081"` | where llama-server answers; must be on this PC (file-only) |
 | `local_vision_model` | `"qwen2.5vl:7b"` | the Ollama model that looks at the screen in local mode |
 | `phone_reminders` | `"away"` | timers and reminders also pushed to phones switched on in Settings: `"away"` (PC idle 5 minutes, or Jarvis paused/muted), `"always"`, `"off"` |
 | `phone_access` | `"owner"` | who may use Jarvis from other devices through Tailscale: `"owner"` (only devices on this PC's Tailscale account) or `"tailnet"` (any device on the tailnet); file-only |
 | `morning_briefing` | `true` | the briefing by itself when you sit down in the morning; `false`: only when asked |
 | `auto_memory` | `true` | Jarvis saves lasting facts from a chat to his memory by himself, shown in the chat with Undo; `false`: only what you ask him to remember |
-| `bus_from` | `""` | the Tartu bus stop you walk to, by name (e.g. `"Raeplats"`); with `bus_to` set, "what's my next lesson?" and the briefing say which bus to take |
+| `bus_from` | `""` | the Tartu bus stop you walk to, by name (e.g. `"Your stop"`); with `bus_to` set, "what's my next lesson?" and the briefing say which bus to take |
 | `bus_to` | `""` | the stop you get off at (e.g. `"Destination stop"`); empty here or in `bus_from`: no bus advice |
 | `bus_places` | `[]` | words in an event's location where your bus goes (e.g. `["Kampus", "Hall"]`, case and accents ignored); with some set, only events in such a place (or with no location) get bus advice, other places get time and place only; empty: advice for every event |
 | `walk_minutes` | `5` | minutes from home to `bus_from`, 0 to 60: "leave home by" is the bus time minus this |
@@ -428,6 +457,11 @@ Copy `config.example.toml` to `config.toml` (setup creates it with your city). T
 | `cad_press_fit_mm` | `0.1` | added to a press-fit hole's diameter |
 | `cad_nozzle_mm` | `0.4` | your printer's nozzle; the smallest gear module is 2.5 x this |
 | `cad_default_module` | `1.5` | gear tooth size unless you say another |
+| `cad_python` | `C:\Jarvis-CAD\.venv\Scripts\python.exe` | the python.exe of a venv with CadQuery and PyVista: local mode makes new parts as one CadQuery script run there (file-only) |
+| `freecad_cmd` | empty (not set up) | the path of FreeCAD's `freecadcmd.exe`: runs strength, heat, vibration and buckling tests on a part |
+| `sim_max_minutes` | `30.0` | the longest one whole simulation study may take (1 to 240) |
+| `sim_run_minutes` | `15.0` | the longest one solver run inside a study may take (1 to 120) |
+| `sim_max_nodes` | `400000` | the finest mesh a study may use, in nodes: a finer run that would pass it isn't started and the test ends with no number (10000 to 10000000). A study also stays within the memory free when it starts (leaving 4 GB free), so with the local model loaded the cap is lower |
 | `data_dir` | `%LOCALAPPDATA%\Jarvis` | where Jarvis keeps his logs, projects, history and sign-in tokens |
 
 Logs: `%LOCALAPPDATA%\Jarvis\logs\jarvis.log`. With the Microsoft Store Python, Windows redirects that to `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0\LocalCache\Local\Jarvis\logs\jarvis.log`.
@@ -438,4 +472,9 @@ Logs: `%LOCALAPPDATA%\Jarvis\logs\jarvis.log`. With the Microsoft Store Python, 
 .venv\Scripts\pip install -e ".[voice,dev]"
 .venv\Scripts\pytest -m "not slow"   # fast, no models
 .venv\Scripts\pytest                 # everything, uses the real models
+.venv\Scripts\pytest -m real_freecad   # only the simulation checks in the real FreeCAD (freecadcmd.exe installed)
 ```
+
+The `real_freecad` tests run FreeCAD's `freecadcmd.exe` (at `E:\FreeCAD\FreeCAD_26.3-Windows-x86_64`) on the STEP
+files in `tests/data/sim`. They are skipped unless selected with `-m real_freecad`, so a normal run never starts
+FreeCAD; they skip on a PC without it too.

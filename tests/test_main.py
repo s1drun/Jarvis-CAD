@@ -471,6 +471,12 @@ def test_make_local_engine_passes_the_projector_on():
     assert make_local_engine(Config(**LLAMA, llama_mmproj=r"C:\m\mmproj-BF16.gguf")).mmproj == r"C:\m\mmproj-BF16.gguf"
 
 
+def test_make_local_engine_passes_the_unrestricted_addon_on():
+    from jarvis.__main__ import make_local_engine
+    e = make_local_engine(Config(**LLAMA, llama_lora=r"C:\m\u.gguf", llama_lora_scale=1.2, unrestricted=True))
+    assert (e.lora, e.lora_scale, e.unrestricted) == (r"C:\m\u.gguf", 1.2, True)
+
+
 def test_build_brain_uses_llama_server_with_an_ollama_for_vision(tmp_path):
     from jarvis.__main__ import build_brain
     from jarvis.llama import LlamaServer
@@ -500,6 +506,9 @@ def test_build_brain_warms_the_local_model_once_llama_server_is_ready(tmp_path):
     engine = MagicMock(spec=LlamaServer)
     b = build_brain(Config(brain_mode="local", data_dir=tmp_path), spotify=MagicMock(), ollama=engine)
     assert engine.on_ready == b.warm_up_soon  # llama-server's own thread hands it on and returns at once
+    b.warm_up_soon = MagicMock()
+    engine.on_retuned()  # unrestricted on or off: the prompt is read again, once the turn that asked is over
+    b.warm_up_soon.assert_called_once_with(after_turn=True)
 
 
 def test_build_brain_can_make_notes(tmp_path):
@@ -683,3 +692,52 @@ def test_text_mode_builds_the_same_wired_brain(tmp_path):
     b = build_brain(Config(data_dir=tmp_path), spotify=MagicMock(), ollama=MagicMock())
     assert b.ctx.projects.folder("boat") == tmp_path / "projects" / "boat"
     assert b.ctx.project_tools is not None
+
+
+def test_build_brain_gives_cad_the_script_route_in_the_data_folder(tmp_path):
+    from pathlib import Path
+
+    from jarvis.__main__ import build_brain
+    b = build_brain(Config(data_dir=tmp_path, cad_python=r"D:\cq\python.exe"), spotify=MagicMock(),
+                    ollama=MagicMock())
+    scripts = b.ctx.cad.scripts
+    assert scripts is not None and scripts.python == Path(r"D:\cq\python.exe")
+    assert scripts._folder() == tmp_path / "cad_parts"
+
+
+def test_build_brain_sets_up_the_simulate_tool(tmp_path):
+    from jarvis.__main__ import build_brain
+    brain = build_brain(Config(data_dir=tmp_path), spotify=MagicMock(), ollama=MagicMock())
+    assert brain.ctx.simulate is not None
+    assert brain.ctx.simulate.run({"action": "status"}) == "No test is running, sir."
+
+
+def test_the_simulate_tool_knows_whether_the_local_model_is_loaded_here(tmp_path):
+    from jarvis.__main__ import build_brain
+    engine = MagicMock()
+    brain = build_brain(Config(data_dir=tmp_path), spotify=MagicMock(), ollama=engine)
+    engine.can_start.return_value, engine.running.return_value = True, True
+    assert brain.ctx.simulate.local_model_up() is True
+    engine.running.return_value = False
+    assert brain.ctx.simulate.local_model_up() is False
+    engine.can_start.return_value, engine.running.return_value = False, True  # another PC's engine: not ours
+    assert brain.ctx.simulate.local_model_up() is False
+
+
+def test_without_freecad_a_start_says_so_and_status_still_answers(tmp_path):
+    from jarvis.__main__ import build_brain
+    brain = build_brain(Config(data_dir=tmp_path, freecad_cmd=""), spotify=MagicMock(), ollama=MagicMock())
+    assert brain.ctx.simulate.run({"action": "start", "kind": "strength"}) == "Simulations aren't set up on this PC, sir."
+    assert brain.ctx.simulate.run({"action": "stop"}) == "No test is running, sir."
+
+
+def test_text_mode_prints_a_finished_test_and_tells_the_brain():
+    brain = MagicMock()
+    brain.respond.return_value = []
+    out = []
+    inputs = iter(["quit"])
+    run_text_mode(brain, input_fn=lambda _p: next(inputs), print_fn=out.append)
+    brain.ctx.announce("It peaks at 18 MPa.", "c1")
+    assert out == ["jarvis> It peaks at 18 MPa."]
+    brain.note_exchange.assert_called_once_with("c1", "(the test finished)", "It peaks at 18 MPa.", said=True)
+    assert brain.ctx.simulate.announce is brain.ctx.announce

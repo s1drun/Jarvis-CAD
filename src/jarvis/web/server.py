@@ -19,6 +19,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
+from jarvis.chats import CHAT_ID
 from jarvis.picture import Picture
 from jarvis.web.api import addons, capped, chats, controls, lists, notes, projects, site
 from jarvis.web.errors import OWNER_ONLY, PC_ONLY, PROJECT_TROUBLE, Conflict, PcOnly, TooBig, Trouble
@@ -354,15 +355,19 @@ def create_app(service, hub, allowed: AllowedHosts, push=None, phone_access: str
             raise ValueError("Expected a JSON body") from None
         if not isinstance(data, dict):
             raise ValueError("Expected a JSON object")
-        text, picture = data.get("text"), data.get("picture")
+        text, picture, private = data.get("text"), data.get("picture"), data.get("private")
         if not isinstance(text, str):
             raise ValueError("text must be a string")
+        # `private`: the private chat the page wrote this for (it is refused, 409, once that chat has ended)
+        if private is not None and (not isinstance(private, str) or not CHAT_ID.fullmatch(private)):
+            raise ValueError("That isn't a chat.")
+        bound = {} if private is None else {"private": private}
         if picture is None:
-            service.ask(text)
+            service.ask(text, **bound)
             return {"ok": True}
         if not isinstance(picture, str):
             raise ValueError("picture must be a data URL")
-        service.ask(text, picture=await asyncio.to_thread(Picture.from_data_url, picture))  # Pillow: off the loop
+        service.ask(text, picture=await asyncio.to_thread(Picture.from_data_url, picture), **bound)  # Pillow: off the loop
         return {"ok": True}
 
     @app.post("/api/spotify/volume")

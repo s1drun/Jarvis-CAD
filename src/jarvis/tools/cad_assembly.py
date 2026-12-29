@@ -8,7 +8,9 @@ from __future__ import annotations
 import logging
 import math
 import re
+import shutil
 from fractions import Fraction
+from pathlib import Path
 
 from jarvis.cad.geometry import CadError
 from jarvis.cad.standard import bearing_steps, motor_steps
@@ -20,6 +22,8 @@ log = logging.getLogger(__name__)
 
 ACTIONS = ("new_assembly", "place", "standard", "on_shaft", "mesh", "check", "save", "export_stl")
 MAX_STEPS = 80
+SCRIPT_PART = ("{part} was built from a script, sir: open it in SolidWorks and save it as a part, then I can put it "
+               "in the assembly.")
 
 
 def _at(value) -> tuple[float, float, float]:
@@ -146,6 +150,8 @@ class Assembler:
 
     def _place(self, app, a: dict) -> str:
         part, info = self.cad.project.find(a.get("part"))
+        if (info.get("info") or {}).get("kind") == "script":
+            raise CadError(SCRIPT_PART.format(part=part))
         return self._put(app, part, info["file"], _at(a.get("at")), _flag(a, "turns"), _flag(a, "flip"))
 
     def _standard(self, app, a: dict) -> str:
@@ -251,6 +257,13 @@ class Assembler:
         n = 0
         for name, info in project.parts().items():
             if info.get("standard"):
+                continue
+            if (info.get("info") or {}).get("kind") == "script":  # a script part isn't opened: its run wrote the STL
+                own = Path(info["file"]).with_suffix(".stl")
+                if not own.is_file():
+                    raise CadError(f"{name}'s STL file is missing from its folder, sir.")
+                shutil.copyfile(own, project.stl_path(name))
+                n += 1
                 continue
             part = app.open_part(info["file"])
             try:

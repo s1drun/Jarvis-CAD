@@ -24,16 +24,21 @@ from jarvis.ollama import Ollama
 from jarvis import gcal, winapi
 from jarvis.memory import Memory
 from jarvis.pc import PC
+from jarvis.private import Scrub
 from jarvis.projects import Projects
 from jarvis.screen import Screen
+from jarvis.sentences import PageText
 from jarvis.reminders import Reminders, announcement
 from jarvis.tools.cad import Cad, api_types
 from jarvis.tools.cad_lookup import CadLookup, HelpIndex
+from jarvis.tools.cad_script import FOLDER_NAME as CAD_PARTS, CadScript
 from jarvis.cad.mech import PrintSettings
 from jarvis.tools.calendar import Calendar
 from jarvis.tools.notes import Notes, _desktop
 from jarvis.tools.projects import ProjectTools
 from jarvis.tools.registry import ToolContext
+from jarvis.sim.runner import Runner
+from jarvis.tools.simulate import DONE_USER, Simulate
 from jarvis.tools.spotify import SpotifyController, make_auth, make_spotify
 from jarvis.usage import Usage, drain, record_message
 
@@ -82,6 +87,7 @@ def setup_logging(config: Config) -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(log_dir / "jarvis.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.addFilter(Scrub())  # while a private chat is open, a line keeps its wording and loses its values
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     root.addHandler(handler)
@@ -143,7 +149,8 @@ def make_local_engine(config: Config) -> Ollama | LlamaServer:
     """What starts, stops and loads the local model: Ollama, or llama-server (screen vision: its own projector if set, else an Ollama)."""
     if config.local_engine == "llama":
         return LlamaServer(config.llama_server, config.llama_args, config.llama_url, config.local_model,
-                           vision=Ollama(config.ollama_url), mmproj=config.llama_mmproj)
+                           vision=Ollama(config.ollama_url), mmproj=config.llama_mmproj, lora=config.llama_lora,
+                           lora_scale=config.llama_lora_scale, unrestricted=config.unrestricted)
     return Ollama(config.ollama_url)
 
 
@@ -167,16 +174,27 @@ def build_brain(config: Config, spotify: SpotifyController | None = None, ollama
                       screen=Screen(), calendar=Calendar(gcal.connect(config.data_dir / "google_token.json"), config=config),
                       cad=Cad(settings=PrintSettings.from_config(config), api_types=api_types(config.data_dir),
                               lookup=CadLookup(help_index.db, ready=help_index.ready,
-                                               installed=help_index.installed, failed=help_index.failed)),
+                                               installed=help_index.installed, failed=help_index.failed),
+                              script=CadScript(folder=lambda: config.data_dir / CAD_PARTS,
+                                               python=Path(config.cad_python))),
                       notes=notes, projects=projects, chats=chats)
+    ctx.simulate = Simulate(config=config, cad=ctx.cad, runner=Runner(),
+                            project_root=lambda: ctx.cad.project.folder if projects.current() and ctx.cad.project else None,
+                            shared_root=lambda: config.data_dir / CAD_PARTS,
+                            jobs_root=lambda: config.data_dir / "sim_jobs",
+                            chat_now=lambda: chats.current().id if chats is not None else None,
+                            active_part=lambda: ctx.cad.active_part())
     ctx.addons = Addons(config.data_dir)  # own tools and skills: makes tools/ and skills/, never raises
     ctx.project_tools = ProjectTools(projects, ctx.cad)
     ctx.project_tools.restore()  # the open project's CAD project is the current one again (never raises)
     ollama = ollama if ollama is not None else make_local_engine(config)  # brain.ollama: either engine
     brain = Brain(make_claude_client(), config, ctx, local_client=make_local_client(config), ollama=ollama,
                   usage=Usage(config.data_dir / "usage.json"))
+    # a test that ran short of memory names the local model only when it is loaded on this PC
+    ctx.simulate.local_model_up = lambda: ollama.can_start() and ollama.running()
     if isinstance(ollama, LlamaServer):
         ollama.on_ready = brain.warm_up_soon  # the first local answer doesn't wait to read the prompt
+        ollama.on_retuned = lambda: brain.warm_up_soon(after_turn=True)
     if config.brain_mode == "local":
         ollama.ensure(config.local_model)  # start the engine and load the model in the background
     return brain
@@ -184,6 +202,18 @@ def build_brain(config: Config, spotify: SpotifyController | None = None, ollama
 
 def run_text_mode(brain, input_fn=input, print_fn=print, reminders: Reminders | None = None,
                   every_s: float = 1.0) -> None:
+    def say_done(text: str, chat_id=None) -> None:  # a finished simulation
+        # As Jarvis's own words at the next turn, however late (a "you just said" note alone lapses after five
+        # minutes and sits in the user's message, where Claude took it for his words and disowned it).
+        brain.note_exchange(chat_id, DONE_USER, text, said=True)  # one call: a turn takes both or neither
+        print_fn(f"jarvis> {text}")
+
+    ctx = getattr(brain, "ctx", None)
+    if ctx is not None:
+        ctx.announce = say_done
+        if getattr(ctx, "simulate", None) is not None:
+            ctx.simulate.announce = say_done
+
     def say_due(items) -> None:
         lines = announcement(items, reminders.clock())
         brain.note_said(" ".join(lines))  # so a typed reply has something to refer to
@@ -202,8 +232,19 @@ def run_text_mode(brain, input_fn=input, print_fn=print, reminders: Reminders | 
                 return
             if not line:
                 continue
+            page = ""  # a guide's body: printed line by line as it is written, without the name in front
             for sentence in brain.respond(line):
-                print_fn(f"jarvis> {sentence}")
+                if not isinstance(sentence, PageText):
+                    if page:  # the guide's last line, before the words that follow it
+                        print_fn(page)
+                        page = ""
+                    print_fn(f"jarvis> {sentence}")
+                    continue
+                *whole, page = (page + sentence).split("\n")
+                for text in whole:
+                    print_fn(text)
+            if page:
+                print_fn(page)
     finally:
         if reminders is not None:
             reminders.stop()

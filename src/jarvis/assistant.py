@@ -8,6 +8,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 
 import numpy as np
 
@@ -15,8 +16,14 @@ from jarvis.audio import sounds as default_sounds
 from jarvis.audio.recorder import record_utterance
 from jarvis.fallback import is_end_phrase, is_stop_phrase
 from jarvis.config import Config
+from jarvis.private import hold as hold_private
+from jarvis.sentences import PageText, shown
 
 log = logging.getLogger(__name__)
+
+
+class Unnoted(str):
+    """A due line that is shown and said but never handed to the brain by the voice loop (the sender decides)."""
 
 APOLOGY = "Sorry sir, something went wrong."
 GREETING = "At your service, sir."
@@ -81,6 +88,13 @@ class Assistant:
         self._interrupted = False  # this turn began by cutting off the previous answer
         self._due: list[str] = []  # reminders to say at the next quiet moment
         self._due_lock = threading.Lock()
+        self._private_turn: str | None = None  # the private chat the request being handled was heard in, if any
+        self._asked_in: str | None = None  # the ordinary chat it was taken into (with a chat store)
+        self._question: str | None = None  # the page's id of that question: its answer goes where it was asked
+        self._answering_in: str | None = None  # the private chat the answer being thought or said belongs to
+        # While a conversation runs: holds the log's scrub on from the moment anything of it is private (listening
+        # began in a private chat, or a request was taken into one) until the conversation's last line is logged.
+        self._private_holds: ExitStack | None = None
 
     @property
     def state(self) -> str:
@@ -145,11 +159,14 @@ class Assistant:
             log.info("jarvis %s", "paused" if paused else "resumed")
             self._controls_changed()
 
-    def stop_answer(self) -> bool:
+    def stop_answer(self, private: str | None = None) -> bool:
         """Stop (the page's button): cut short the answer or announcement being thought or said. True if there was
         one. Unlike "Hey Jarvis" it starts nothing new and leaves _turn_id alone, so the turn that is cut off
-        restores the music as it ends. It only sets that answer's own event: never mute, pause or the wake word."""
+        restores the music as it ends. It only sets that answer's own event: never mute, pause or the wake word.
+        `private`: only if it is an answer given in that private chat."""
         if self.state not in ("thinking", "speaking"):
+            return False
+        if private is not None and self._answering_in != private:
             return False
         self.stop_event.set()
         return True
@@ -173,13 +190,16 @@ class Assistant:
             self.wake_event.set()
 
     # --- reminders (reminders thread: must not block) ----------------------------------
-    def announce(self, lines: list[str]) -> None:
-        """Something is due: show it now, say it at the next quiet moment (never over the user or an answer)."""
+    def announce(self, lines: list[str], show: bool = True, chat: str | None = None) -> None:
+        """Something is due: show it now, say it at the next quiet moment (never over the user or an answer).
+        `show` False: only said (a result for a private chat that has ended is in no chat's log). `chat`: the
+        private chat it is for: shown there or nowhere."""
         if not lines:
             return
-        self._publish("reply", " ".join(lines), [], done=True)
+        if show:
+            self._publish("reply", " ".join(lines), [], done=True, unasked=True, **({"chat": chat} if chat else {}))
         with self._due_lock:
-            self._due.extend(lines)
+            self._due.extend(lines)  # Unnoted lines keep their type through the queue
 
     def _take_due(self) -> list[str]:
         with self._due_lock:
@@ -202,6 +222,39 @@ class Assistant:
 
     def run_announcement(self) -> None:
         """Say what came due (music down, a tone first), then listen for a reply like after an answer."""
+        with ExitStack() as self._private_holds:
+            try:
+                self._run_announcement()
+            finally:
+                self._private_holds = None
+
+    def run_turn(self) -> None:
+        """One conversation: the request after "Hey Jarvis", then follow-ups while the user keeps talking."""
+        with ExitStack() as self._private_holds:
+            try:
+                self._run_turn()
+            finally:
+                self._private_holds = None
+
+    def _hold_private(self) -> None:
+        """Something of this conversation is private: from now to its end no value of a log line is written."""
+        holds = self._private_holds
+        if holds is not None and not getattr(holds, "held", False):
+            holds.held = True
+            holds.enter_context(hold_private())
+
+    def _hearing_in(self) -> str | None:
+        """Called as listening starts: the private chat that is open now (None: an ordinary chat). What is heard
+        belongs to that chat; if it has ended by the time the words are known, they are dropped, never taken into
+        the chat that opened instead."""
+        took = getattr(self.chats, "private_id", None)
+        private = took() if callable(took) else None
+        private = private if isinstance(private, str) else None
+        if private is not None:
+            self._hold_private()
+        return private
+
+    def _run_announcement(self) -> None:
         lines = self._take_due()
         if not lines:
             return
@@ -230,7 +283,9 @@ class Assistant:
     def _say_due(self, lines: list[str], wait_for: threading.Thread | None = None) -> bool:
         """Speak due reminders. True if they were said to the end."""
         self.stop_event = stop = threading.Event()  # "Hey Jarvis" cuts it short, like an answer
-        self.brain.note_said(" ".join(lines))  # so a reply ("5 more minutes") has something to refer to
+        noted = [line for line in lines if not isinstance(line, Unnoted)]  # a result for another chat stays out
+        if noted:
+            self.brain.note_said(" ".join(noted))  # so a reply ("5 more minutes") has something to refer to
         mode = self.config.audio_mode
         self.state = "speaking"
         if mode == "speakers":
@@ -248,12 +303,13 @@ class Assistant:
             if mode == "speakers":
                 self.wake.set_enabled(True)
 
-    def run_turn(self) -> None:
-        """One conversation: the request after "Hey Jarvis", then follow-ups while the user keeps talking."""
+    def _run_turn(self) -> None:
         self._turn_id += 1
         turn_id = self._turn_id
         interrupted, self._interrupted = self._interrupted, False
+        self._private_turn = self._asked_in = self._question = None
         self.state = "listening"
+        heard_in = self._hearing_in()
         q = self.mic.subscribe()  # first: catch speech that follows the wake word immediately
         duck = None
         try:
@@ -271,13 +327,13 @@ class Assistant:
             if interrupted and is_stop_phrase(text):
                 log.info("stopped by voice")  # "Hey Jarvis... stop": just silence, don't pause the music
                 return
-            if self._new_chat(text):
+            if self._new_chat(text, heard_in):
                 return
-            self._publish("user", text, "voice")
+            self._show_question(text)
             self._converse(text)
         except Exception:  # noqa: BLE001 - the loop must survive anything
             log.exception("turn failed")
-            self._publish("reply", APOLOGY, [], done=True)
+            self._publish("reply", APOLOGY, [], done=True, **self._shown_in())
             try:
                 self.sounds.error_tone()
                 self.speaker.speak([APOLOGY], threading.Event())
@@ -307,6 +363,7 @@ class Assistant:
         if self._muted:
             return None  # mic muted meanwhile (tray): no listening for a reply
         self.state = "listening"
+        heard_in = self._hearing_in()
         q = self.mic.subscribe()
         self.sounds.followup_tone()
         text = self._hear(q, self.followup_recorder)
@@ -324,15 +381,39 @@ class Assistant:
                 return None
             # "Cancel that" with the answer finished is a request like any other: the brain's to carry out
         log.info("follow-up: %s", text)
-        if self._new_chat(text):
+        if self._new_chat(text, heard_in):
             return None
-        self._publish("user", text, "voice")
+        self._show_question(text)
         return text
 
-    def _new_chat(self, text: str) -> bool:
+    def _new_chat(self, text: str, heard_in: str | None = None) -> bool:
         """Run what was said past the chat store before it is shown or answered: a new chat after 3 hours of quiet,
-        or on "new chat" (True: a new chat is open, the phrase is only said back, and the conversation ends)."""
-        if self.chats is None or not self.chats.before_user(text):
+        or on "new chat" (True: a new chat is open, the phrase is only said back, and the conversation ends).
+
+        `heard_in`: the private chat that was open when listening began. If it has ended since, what was said is
+        dropped (True: Jarvis says so, and the conversation ends)."""
+        self._private_turn = self._asked_in = self._question = None
+        if self.chats is None:
+            return False
+        try:
+            new = self.chats.before_user(text, **({} if heard_in is None else {"private": heard_in}))
+        except LookupError:
+            from jarvis.brain import PRIVATE_ENDED_MSG
+
+            log.info("a request for a private chat that has ended was dropped")
+            self._say_line(PRIVATE_ENDED_MSG, show=False)
+            return True
+        if not new:
+            # Taken into a private chat: the request stays bound to it (shown and answered there, or not at all)
+            took = getattr(self.chats, "asked_in_private", None)
+            private = took() if callable(took) else None
+            self._private_turn = private if isinstance(private, str) else None
+            if self._private_turn is not None:
+                self._hold_private()
+            else:
+                asked_in = getattr(self.chats, "asked_in", None)
+                asked_in = asked_in() if callable(asked_in) else None
+                self._asked_in = asked_in if isinstance(asked_in, str) else None
             return False
         from jarvis.chats import NEW_CHAT_SAID
 
@@ -340,10 +421,23 @@ class Assistant:
         self._say_line(NEW_CHAT_SAID, show=False)
         return True
 
+    def _shown_in(self) -> dict:
+        """For the hub's `reply`: the private chat the request belongs to, or the ordinary question it answers, so
+        that no part of the answer is ever shown, or saved, in another chat."""
+        if self._private_turn is not None:
+            return {"chat": self._private_turn}
+        return {} if self._question is None else {"question": self._question}
+
+    def _show_question(self, text: str) -> None:
+        """Put the request on the page, in the private chat it was taken into if it was one."""
+        private = {} if self._private_turn is None else {"chat": self._private_turn}
+        shown_as = self._publish("user", text, "voice", **private)
+        self._question = shown_as if self._asked_in is not None else None
+
     def _say_line(self, line: str, show: bool = True) -> None:
         """Say one short line of Jarvis's own, outside an answer. `show`: put it on the page as a reply too."""
         if show:
-            self._publish("reply", line, [], done=True)
+            self._publish("reply", line, [], done=True, unasked=True)
         self.state = "speaking"
         mode = self.config.audio_mode  # settings may change meanwhile: undo exactly what was done
         if mode == "speakers":
@@ -375,6 +469,8 @@ class Assistant:
         answering = threading.Event()  # set when the answer is over: ends the "stop" listener
         stop_listener = None
         spoke: list[str] = []
+        shown_in = self._shown_in()  # where this answer goes: a later request may be another chat's
+        self._answering_in = self._private_turn
         reply: list[str | None] = [None]  # the interface's id for this answer, once it has one
         result: dict = {}  # this turn's links / silent text, filled by the brain while it holds its lock
         mode = self.config.audio_mode  # settings may change mid-answer: undo exactly what was done
@@ -388,8 +484,10 @@ class Assistant:
                 stop_listener.start()
             if mode == "speakers":
                 self.wake.set_enabled(False)
-            sentences = self._track_speaking(self.brain.respond(text, stop=stop, result=result), stop)
-            completed = self.speaker.speak(self._show_as_said(sentences, spoke, reply, stop), stop)
+            bound = ({"private": self._private_turn} if self._private_turn is not None
+                     else {"asked_in": self._asked_in} if self._asked_in is not None else {})
+            sentences = self._track_speaking(self.brain.respond(text, stop=stop, result=result, **bound), stop)
+            completed = self.speaker.speak(self._show_as_said(sentences, spoke, reply, stop, shown_in), stop)
             if not completed:
                 log.info("interrupted")
             if not completed or stop.is_set():
@@ -397,16 +495,19 @@ class Assistant:
                 # later "yes" must not remove anything. Silently: nobody is waiting to hear "Kept it".
                 self.brain.drop_pending_removal()
             finished = True
-            return bool(completed and spoke and not stop.is_set())
+            said = any(not isinstance(s, PageText) for s in spoke)  # a guide shown in silence is no answer heard
+            return bool(completed and said and not stop.is_set())
         finally:
             if not finished:
                 self.brain.drop_pending_removal()
             answering.set()
+            self._answering_in = None
             # The whole answer (or what got said before it was cut off) for the interface, with its links.
             # A silent music command shows what it did instead.
-            final = " ".join(spoke) or result.get("silent_text")
+            final = shown(spoke) or result.get("silent_text")
             if final:
-                self._publish("reply", final, list(result.get("links") or []), done=True, reply_id=reply[0])
+                self._publish("reply", final, list(result.get("links") or []), done=True, reply_id=reply[0],
+                              **shown_in)
             if stop_listener is not None:
                 stop_listener.join(timeout=3)
             if mode == "speakers":
@@ -414,7 +515,7 @@ class Assistant:
 
     # --- helpers -------------------------------------------------------------------
     def _show_as_said(self, sentences: Iterator[str], spoke: list[str], reply: list,
-                      stop: threading.Event) -> Iterator[str]:
+                      stop: threading.Event, shown_in: dict | None = None) -> Iterator[str]:
         """Pass sentences on to the speaker, recording them and showing the answer grow in the interface. Once
         `stop` is set, nothing more is recorded or shown: a sentence that arrives after Stop never reopens the
         finished reply, nor opens one. (The brain itself yields nothing new once it sees `stop`.) If nothing had
@@ -423,15 +524,18 @@ class Assistant:
             passed = False  # a sentence has gone on to the speaker
             for s in sentences:
                 if stop.is_set():
-                    if passed:
+                    if passed or isinstance(s, PageText):
                         return
                     passed = True
                     yield s  # not recorded, not shown
                     continue
-                passed = True
+                page = isinstance(s, PageText)  # a guide's body: shown as it is written, never spoken
+                passed = passed or not page
                 spoke.append(s)
-                reply[0] = self._publish("reply", " ".join(spoke), [], done=False, reply_id=reply[0]) or reply[0]
-                yield s
+                reply[0] = self._publish("reply", shown(spoke), [], done=False, reply_id=reply[0],
+                                         **(shown_in or {})) or reply[0]
+                if not page:
+                    yield s
         finally:
             close = getattr(sentences, "close", None)
             if close:
@@ -478,7 +582,7 @@ class Assistant:
     def _track_speaking(self, sentences: Iterator[str], stop: threading.Event) -> Iterator[str]:
         try:
             for s in sentences:
-                if not stop.is_set():
+                if not stop.is_set() and not isinstance(s, PageText):
                     self.state = "speaking"  # an interrupted turn must not overwrite the new turn's state
                 yield s
         finally:
@@ -546,6 +650,9 @@ def run_voice_app(config: Config, minimized: bool = False, tell: Callable[[str],
     # The project store needs no brain: the hub is on the open project's log before any page connects.
     projects = Projects(config.data_dir)
     chats = open_chats(config, projects)
+    from jarvis import private
+
+    private.watch(chats.private_open)  # while a private chat is open, the log keeps no value of any line
     hub = open_hub(config, chats)
     hub.startup(loading="speech recognition")  # a page that connects from now on shows the starting screen
     tailnet = prefetch_tailnet_name()  # looked up meanwhile: it takes a moment, and the page does not need it
@@ -593,8 +700,12 @@ def run_voice_app(config: Config, minimized: bool = False, tell: Callable[[str],
             watch_games(service)
         # Reminders run whether or not the models load: the page and the phone hear of them at once; what comes
         # due meanwhile waits in the queue and is said right after the greeting, once the voice loop runs.
-        watch_reminders(brain.ctx.reminders, assistant,
-                        notifier=phone_notifier(push, assistant, winapi.idle_seconds) if push is not None else None)
+        notifier = phone_notifier(push, assistant, winapi.idle_seconds) if push is not None else None
+        watch_reminders(brain.ctx.reminders, assistant, notifier=notifier)
+        announce = sim_announcer(assistant, brain, chats, notifier)  # a finished test: page, speech, phone, chat
+        brain.ctx.announce = announce
+        if brain.ctx.simulate is not None:
+            brain.ctx.simulate.announce = announce
         watch_mornings(config.data_dir / "briefing.json", brain, assistant, winapi.idle_seconds)
         # The chat passes (the record fold, automatic memory) come last: reminders must not wait for them.
         from jarvis.chat_passes import Passes
@@ -739,6 +850,64 @@ def run_voice_app(config: Config, minimized: bool = False, tell: Callable[[str],
     return 0
 
 
+SIM_DONE_USER = "(the test finished)"  # the chat's record of why Jarvis spoke: nobody asked
+
+
+def sim_announcer(assistant: Assistant, brain, chats, notifier) -> Callable[[str, str | None], None]:
+    """What a finished simulation does with its sentence: the page now and speech at the next quiet moment, the phone
+    (same "away" rule as reminders), the chat the request came from (its file and its conversation, for as long as
+    the chat lasts, current or not), and the brain's next question. Each step is guarded: one failing never stops
+    the others."""
+    def announce(text: str, chat_id: str | None) -> None:
+        # Asked for in a private chat that has ended since: the result is said (and sent to the phone, and its
+        # report is where reports are), but it is shown in no chat, kept in none, and not handed to the brain.
+        gone = private = False
+        if chats is not None and chat_id is not None:
+            try:
+                private = chats.private_id() == chat_id  # asked before `gone`: a chat that ends in between is gone
+                gone = chats.private_gone(chat_id) is True
+            except Exception:  # noqa: BLE001
+                log.exception("asking whether the simulation's chat was a private one failed")
+        try:
+            # noted below, and only in the chat that asked
+            assistant.announce([Unnoted(text)], **({"show": False} if gone else {"chat": chat_id} if private else {}))
+        except Exception:  # noqa: BLE001
+            log.exception("announcing the simulation result failed")
+        if notifier is not None:
+            try:
+                notifier.notify(text)
+            except Exception:  # noqa: BLE001
+                log.exception("sending the simulation result to the phone failed")
+        if gone:
+            return
+        in_this_chat = True
+        if chats is not None:
+            try:
+                in_this_chat = chats.current().id == chat_id
+            except Exception:  # noqa: BLE001
+                log.exception("finding the current chat failed")
+        if chats is not None and chat_id is not None:
+            try:
+                if not chats.add_exchange(chat_id, SIM_DONE_USER, text) and private:
+                    return  # the private chat ended a moment ago: nothing more is told of it
+            except Exception:  # noqa: BLE001
+                log.exception("saving the simulation result in its chat failed")
+            else:
+                try:
+                    # that chat's next turn has it, however late; noted and said in one call, so a turn starting
+                    # meanwhile takes both or neither and the model hears it once
+                    brain.note_exchange(chat_id, SIM_DONE_USER, text, said=in_this_chat)
+                    return
+                except Exception:  # noqa: BLE001
+                    log.exception("telling the brain about the simulation result's exchange failed")
+        if in_this_chat:
+            try:
+                brain.note_said(text)
+            except Exception:  # noqa: BLE001
+                log.exception("telling the brain about the simulation result failed")
+    return announce
+
+
 def watch_reminders(reminders, assistant: Assistant, every_s: float = 1.0, notifier=None) -> None:
     """Say timers and reminders as they come due. `notifier` (push.PhoneNotifier) may send them to the phone too:
     after the announcement is handed over, and in the background, so that it never delays the speech."""
@@ -829,7 +998,8 @@ def watch_games(service, running=None, every_s: float = 10.0):
                                                list(service.config.game_processes), folders.programs())
     mode = games.GameMode(running, lambda: service.config.brain_mode,
                           lambda m: service.switch_brain(m, temporary=True),
-                          enabled=lambda: service.config.game_mode)
+                          enabled=lambda: service.config.game_mode,
+                          hold=lambda: getattr(service, "chats", None) is not None and service.chats.private_open())
     service.on_owner_switch = mode.owner_switched
     if getattr(service, "brain", None) is not None:
         service.brain.playing = mode.playing  # "how do I ..." means in the game that is running
@@ -898,12 +1068,14 @@ def start_interface(config: Config, config_path, hub, brain, spotify, assistant,
         assistant.service = service  # for game mode
         if brain is not None:
             brain.on_switch = service.switch_brain  # before the server starts: voice switching works without it
+            brain.on_unrestricted = service.switch_unrestricted
         allowed = AllowedHosts(config.web_port, **({"lookup": tailnet} if tailnet is not None else {}))
         if push is not None:  # the VAPID "sub" claim: the tailnet address, once Tailscale is known
             push.sub_source = allowed.address
         web = start_server(create_app(service, hub, allowed, push=push, pc_token=pc_token), config.web_port)
         assistant.stop_interface = web.stop  # Quit stops answering at once (see run_voice_app)
         service.start_polling()
+        service.start_private_watch()  # a private chat is erased after its ten minutes without activity
         keep_refreshing(allowed)
         address = allowed.address()
         log.info("interface at %s", address)

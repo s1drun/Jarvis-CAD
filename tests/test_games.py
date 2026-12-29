@@ -345,3 +345,34 @@ def test_turning_game_mode_off_forgets_the_game():
     on[0] = False
     mode.tick()
     assert mode.playing() is None
+
+
+def test_a_local_private_chat_is_never_moved_to_claude_by_a_game():
+    w = World()
+    private = [True]
+    w.gm.hold = lambda: private[0]
+    w.running = ["Hades"]
+    w.tick()
+    assert w.switches == [] and w.gm.playing() == "Hades"  # stays on this PC while the private chat is open
+    private[0] = False
+    w.tick()
+    assert w.switches == ["api"]
+
+
+def test_game_mode_as_it_is_wired_asks_the_chat_store_about_a_private_chat(tmp_path):
+    from types import SimpleNamespace
+
+    from jarvis import assistant
+    from jarvis.chats import Chats
+    from jarvis.config import Config
+    chats, switched = Chats(tmp_path), []
+    chats.start_private()
+    service = SimpleNamespace(config=Config(home_city="Tallinn", brain_mode="local", data_dir=tmp_path), chats=chats,
+                              brain=None, switch_brain=lambda m, temporary: switched.append(m))
+    mode = assistant.watch_games(service, running=lambda: ["Hades"], every_s=60)
+    mode.stop()
+    mode.tick()
+    assert switched == []
+    chats.end_private()
+    mode.tick()
+    assert switched == ["api"]

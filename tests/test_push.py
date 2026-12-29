@@ -335,3 +335,21 @@ def test_the_real_sender_signs_with_the_stored_key(tmp_path, monkeypatch):
     p.send("Jarvis", "hello")
     assert isinstance(seen["vapid_private_key"], Vapid01) and seen["vapid_claims"] == {"sub": "mailto:jarvis@example.com"}
     assert seen["subscription_info"]["endpoint"] == sub()["endpoint"] and seen["timeout"] <= 10
+
+
+def test_notify_respects_the_away_rule():
+    n, push, state = notifier("away", idle=10)
+    n.notify("done")
+    assert push.sent == []
+    state.idle = 400
+    n.notify("done")
+    assert push.sent == [("Jarvis", "done")]
+
+
+def test_notify_never_raises_when_the_push_fails():
+    class Broken:
+        def send(self, title, body):
+            raise RuntimeError("no network")
+
+    n = PhoneNotifier(Broken(), lambda: "always", lambda: 0, lambda: False, lambda: False, background=False)
+    n.notify("done")

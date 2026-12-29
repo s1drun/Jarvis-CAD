@@ -3,9 +3,9 @@
 // Only the user's edits make a key dirty; the server only ever moves `saved` and the keys nobody touched.
 
 export const FIELDS = ["tts_voice", "wake_threshold", "home_city", "units", "audio_mode", "brain_mode",
-  "local_model", "morning_briefing", "phone_reminders", "auto_memory"];
+  "local_model", "unrestricted", "morning_briefing", "phone_reminders", "auto_memory"];
 export const LABELS = { tts_voice: "voice", wake_threshold: "wake sensitivity", home_city: "home city",
-  units: "units", audio_mode: "audio", brain_mode: "brain", local_model: "local model",
+  units: "units", audio_mode: "audio", brain_mode: "brain", local_model: "local model", unrestricted: "unrestricted answers",
   morning_briefing: "morning briefing", phone_reminders: "reminders to my phone",
   auto_memory: "remembering things automatically" };
 
@@ -17,6 +17,7 @@ export function normalise(key, value) {
     case "wake_threshold": return Number(value);
     case "home_city":
     case "local_model": return text(value).trim();
+    case "unrestricted":
     case "morning_briefing": return value === true || value === "true";
     case "brain_mode": return text(value) || "api";
     case "phone_reminders": return text(value) || "away";

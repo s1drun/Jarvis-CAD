@@ -91,7 +91,7 @@ def select_edges(edges: list[EdgeInfo], box: Box, which: str) -> list[EdgeInfo]:
     return chosen
 
 
-_FACE_DIRS = {"top": (1, 1.0), "bottom": (1, -1.0), "front": (2, 1.0), "back": (2, -1.0), "right": (0, 1.0),
+FACE_DIRS = {"top": (1, 1.0), "bottom": (1, -1.0), "front": (2, 1.0), "back": (2, -1.0), "right": (0, 1.0),
               "left": (0, -1.0)}
 
 
@@ -102,9 +102,9 @@ def pick_face(faces: list[FaceInfo], box: Box, which: str, near: Vec | None = No
     face's outward normal, roughly), a curved face looking that way (within 45 degrees) stands in when no flat one
     does: a hull's deck that rises to the bow."""
     key = re.sub(r"\b(?:the|face|surface|side)\b", "", str(which).lower()).strip()
-    if key not in _FACE_DIRS:
+    if key not in FACE_DIRS:
         raise CadError(f"I can pick the {FACE_SELECTORS} face, sir; I can't pick a face by any other description.")
-    axis, sign = _FACE_DIRS[key]
+    axis, sign = FACE_DIRS[key]
     found = [f for f in faces if f.planar and f.normal is not None and f.normal[axis] * sign > 1 - 1e-6]
     if not found and normal_of is not None:
         def looks(f: FaceInfo) -> bool:
@@ -234,6 +234,14 @@ def holes(faces: list[FaceInfo], box: Box) -> list[Hole]:
         seen[key] = Hole(round(d_mm, 2), tuple(round(c * 1000, 2) for c in centre), axis, round(dist, 2),
                          "; ".join(notes))
     return list(seen.values())
+
+
+def hole_faces(faces: list[FaceInfo], box: Box, diameter_mm: float, tol_mm: float = 0.1) -> list[FaceInfo]:
+    """Every inward round face (a hole, span 170 degrees or more) of that diameter in mm, within `tol_mm`. A hole
+    split into two half faces gives both. `[]` when there is none. `box` is the part's box, for symmetry with
+    holes(): the size alone decides here."""
+    return [f for f in faces if f.cyl_origin is not None and f.cyl_axis is not None and f.cyl_inward
+            and f.cyl_span_deg >= 170 and abs(2000 * f.cyl_radius - diameter_mm) <= tol_mm + 1e-9]
 
 
 def to_mm(v: float) -> float:

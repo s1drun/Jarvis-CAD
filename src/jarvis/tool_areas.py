@@ -16,7 +16,7 @@ AREAS: dict[str, tuple[str, ...]] = {
     "Screen": ("look_at_screen",),
     "Calendar": ("calendar_events", "calendar_next", "calendar_add", "calendar_remove"),
     "SolidWorks": ("cad_status", "cad_build", "cad_export", "cad_api", "cad_view", "cad_lookup", "cad_calc",
-                   "cad_assembly"),
+                   "cad_assembly", "cad_simulate"),
     "Notes and projects": ("note", "project", "project_picture"),
     "Briefing": ("morning_briefing",),
     "Drafting tools and skills": ("draft_tool", "draft_skill"),

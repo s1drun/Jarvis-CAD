@@ -614,6 +614,41 @@
 }
 
 /* ==========================================================================
+   THE PRIVATE CHAT: the header's toggle, the strip over the conversation, the opening screen
+   ========================================================================== */
+#view-chat .private-btn { flex: none; }
+#view-chat .private-btn .ic { width: 16px; height: 16px; }
+#view-chat .private-btn.on { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent-2); }
+#view-chat .private-bar {
+  display: flex; align-items: center; gap: var(--space-2); flex: none; min-width: 0; padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--accent-line); background: var(--accent-wash); color: var(--accent-2); font-size: var(--fs-13);
+}
+#view-chat .private-bar[hidden] { display: none; }
+#view-chat .private-bar > .ic { flex: none; }
+#view-chat .private-bar strong { flex: none; white-space: nowrap; }
+#view-chat .private-bar .pv-note { flex: 1 1 auto; min-width: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-chat .private-bar .pv-left { flex: none; margin-left: auto; font-weight: 600; white-space: nowrap; }
+#view-chat .private-bar .pv-end { flex: none; }
+#view-chat .start-private { margin-top: var(--space-2); color: var(--text-2); }
+#view-chat .empty-private p { text-wrap: pretty; }
+#view-chat .empty-private .pv-where { color: var(--text); }
+#view-chat .empty-private .pv-kept { font-size: var(--fs-13); color: var(--text-3); }
+/* tight headers: the toggle is the lock alone (its label and title still say what it does) */
+@media (max-width: 1399px) {
+  #view-chat .pv-text { display: none; }
+  #view-chat .private-btn { width: 36px; padding: 0; border-radius: 50%; }
+}
+/* the phone's header row is shared with the timers and the music: the toggle is in the ⋯ menu and on the empty
+   chat's screen instead, and the strip's End now ends a private chat */
+@media (max-width: 719px) {
+  #view-chat .private-btn { display: none; }
+  #view-chat .start-private { min-height: 44px; }
+  #view-chat .private-bar { padding: var(--space-1) var(--space-3); }
+  #view-chat .private-bar .pv-note { display: none; }
+  #view-chat .private-bar .pv-end { min-height: 44px; }
+}
+
+/* ==========================================================================
    "REMEMBERED: ..." LINES: a quiet line of Jarvis's own, with an Undo
    ========================================================================== */
 #view-chat .msg-note {

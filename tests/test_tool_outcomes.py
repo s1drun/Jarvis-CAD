@@ -40,6 +40,7 @@ from jarvis.reminders import Reminders
 from jarvis.tools.cad import Cad
 from jarvis.tools.calendar import Calendar
 from jarvis.tools.notes import Notes
+from jarvis.tools.outcome import Changed
 from jarvis.tools.projects import ProjectTools
 from jarvis.tools.registry import CHANGING_TOOLS, ToolContext, dispatch, run_tool
 from jarvis.tools.spotify import SpotifyController
@@ -788,10 +789,10 @@ CAD_BUILD_ROWS = [
     Case("cad_build-undo-last-step", "cad_build", {"action": "undo"}, part(features=list(SOLID)), 'Undid the last step, sir.', True),
     Case("cad_build-undo-nothing", "cad_build", {"action": "undo"}, part(), "There's nothing to undo, sir.", False),
     Case("cad_build-no-document", "cad_build", {"action": "extrude", "depth": 5}, lambda t: cad_ctx(t, None),
-         'Nothing is open in SolidWorks, sir.', False),
+         'Started a new part, sir. Extruded 5 mm, sir.', True),
     Case("cad_build-single-failure", "cad_build", {"action": "hole", "diameter": 8, "positions": [[0, 0]],
                                                     "through": True}, part(fail={"cut": "SolidWorks wouldn't cut that, sir."}), "SolidWorks wouldn't cut that, sir.", False),
-    Case("cad_build-unknown-action", "cad_build", {"action": "dance"}, part(), 'I can do these steps, sir: new project, new part, sketch, sketch rectangle, sketch circle, extrude, cut, revolve, hole, fillet, chamfer, shell, plane, axis, helix, sweep, loft, thread, cosmetic thread, hole wizard, rib, draft, dome, text, pattern, mirror, set dimension, material, save, undo.', False),
+    Case("cad_build-unknown-action", "cad_build", {"action": "dance"}, part(), 'I can do these steps, sir: new project, new part, sketch, sketch rectangle, sketch circle, extrude, cut, revolve, hole, fillet, chamfer, shell, plane, axis, helix, sweep, loft, thread, cosmetic thread, hole wizard, rib, draft, dome, text, pattern, mirror, set dimension, material, save, undo, delete.', False),
     Case("cad_build-solidworks-error", "cad_build", {"action": "extrude", "depth": 5},
          lambda t: cad_ctx(t, type("Boom", (FakePart,), {"extrude": lambda self, *a, **k: 1 / 0})(box=BOX)),
          "SolidWorks didn't accept that, sir.", False),
@@ -823,14 +824,14 @@ CAD_BUILD_ROWS = [
          {"steps": [{"action": "new_part", "name": "Plate"}, {"action": "extrude", "direction": "through"}]},
          lambda t: cad_ctx(t, None, {"action": "new_project", "name": "Gearbox"}), "Started a new part, sir. Step 2 (extrude) didn't work: Through everything is for cuts, sir; an extrusion needs a depth. I stopped there; 1 of 2 steps are built. Plate isn't saved in the project yet.", True),
     Case("cad_status", "cad_status", {}, part(features=list(SOLID)), '{"name": "Bracket", "type": "part", "units": "mm", "coordinates": "the part\'s own, in mm, Y up (the top plane\'s normal). A sketch\'s points are the two model axes of its plane: top or bottom: [x, z]; front or back: [x, y]; right or left: [z, y].", "features": [{"name": "Sketch1", "type": "ProfileFeature"}, {"name": "Boss-Extrude1", "type": "Extrusion"}], "size_mm": {"x": 100.0, "y": 20.0, "z": 60.0}, "bounding_box_mm": {"min": [-50.0, 0.0, -30.0], "max": [50.0, 20.0, 30.0]}, "holes": [], "material": "not set", "not_measured": "Wall thickness, inside corners and overhangs are not measured; judge them from the features and sizes, and say so when unsure. No simulation."}', False),
-    Case("cad_status-nothing-open", "cad_status", {}, lambda t: cad_ctx(t, None), 'Nothing is open in SolidWorks, sir.', False),
+    Case("cad_status-nothing-open", "cad_status", {}, lambda t: cad_ctx(t, None), 'SolidWorks is open with no document, sir. A build starts a new part itself.', False),
     Case("cad_calc", "cad_calc", {"kind": "gear_pair", "teeth_a": 15, "teeth_b": 45}, part(), 'I can work out gear pairs, gear trains, fits, bearings, screws, motors and what prints, sir.', False),
     Case("cad_lookup-not-set-up", "cad_lookup", {"query": "InsertRib"}, part(), "SolidWorks' API help isn't set up, sir.", False),
     Case("cad_view", "cad_view", {}, part(), [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': 'QUJD'}}, {'type': 'text', 'text': 'The part open in SolidWorks, seen from the isometric view (Y up).'}], False),
     Case("cad_build-dome-refused", "cad_build", {"action": "dome", "face": "top", "height": 5},
          part(fail={"dome": "SolidWorks wouldn't dome the top face, sir."}), "SolidWorks wouldn't dome the top face, sir.", False),
     Case("cad_build-solidworks-not-running", "cad_build", {"action": "extrude", "depth": 20}, not_running,
-         "SolidWorks isn't running, sir. Open it with a part and I'll carry on.", False),
+         "SolidWorks isn't running, sir. Open it and I'll carry on.", False),
     Case("cad-unavailable", "cad_build", {"action": "extrude", "depth": 5}, lambda t: ctx_of(), "SolidWorks control isn't available right now.", False),
 ]
 
@@ -849,6 +850,42 @@ CAD_EXPORT_ROWS = [
     Case("cad_export-assembly-not-stl", "cad_export", {"format": "stl"},
          lambda t: cad_ctx(t, FakePart(kind="assembly", path="C:\\parts\\A.SLDASM")), 'I can export an assembly as STEP, sir, but not as STL.', False),
     Case("cad_export-not-saved", "cad_export", {"format": "step"}, part(), 'Save the file first, sir (I can: say what to call it); I export next to the saved file.', False),
+]
+
+def script_ctx(*results):
+    """A Cad whose cad_script runs on a fake CadQuery runner, with SolidWorks not running; the folder is shown as
+    C:\\Jarvis\\cad_parts (the realpath the user would see)."""
+    def setup(tmp):
+        from jarvis.cad.geometry import CadError
+        from jarvis.cad.solidworks import NOT_RUNNING
+        from jarvis.tools.cad_script import CadScript
+        from test_cad_script_tool import FakeRunner
+
+        def connect():
+            raise CadError(NOT_RUNNING)
+        root = tmp / "cad_parts"
+        shown = lambda p: str(Path("C:/Jarvis/cad_parts") / Path(p).relative_to(root))  # noqa: E731
+        script = CadScript(folder=lambda: root, python=Path("p.exe"), runner=FakeRunner(*results, picture=False),
+                           realpath=shown)
+        return ctx_of(cad=Cad(connect=connect, script=script))
+    return setup
+
+
+PLATE_80 = {"solids": 1, "valid": True, "bbox": [80.0, 50.0, 5.0], "volume": 20000.0, "holes": []}
+CAD_SCRIPT_ARGS = {"name": "Plate", "script": "import cadquery as cq\nresult = cq.Workplane().box(80, 50, 5)",
+                   "size_mm": [80, 50, 5]}
+CAD_SCRIPT_ROWS = [
+    Case("cad_script-built", "cad_script", CAD_SCRIPT_ARGS, script_ctx({"ok": True, "metrics": PLATE_80}),
+         "Built Plate: 80 x 50 x 5 mm, one solid. Saved as STEP and STL in C:\\Jarvis\\cad_parts\\Plate. Say the size "
+         "as: 80 by 50 by 5 millimetres. SolidWorks isn't running, so the part is only in the files. Tell the user in a sentence what you built and its size, and "
+         "that it is saved as files only: it is NOT open in SolidWorks. Don't read out the folder.", True),
+    Case("cad_script-wrong-size", "cad_script", CAD_SCRIPT_ARGS,
+         script_ctx({"ok": True, "metrics": dict(PLATE_80, bbox=[80.0, 50.0, 8.0])}),
+         "The part measured 80 x 50 x 8 mm, not 80 x 50 x 5. Run 1 of 4. Fix the script and call cad_script again "
+         "with the whole corrected script. The closest attempt so far is kept in "
+         "C:\\Jarvis\\cad_parts\\Plate - not accepted.\nMeasured on your part:\n- overall size X 80 x Y 50 x Z 8 mm\n- 1 solid(s), "
+         "volume 20000 mm3\n- round holes: none\nCheck every size against the request (and size_mm and holes too).",
+         False),
 ]
 
 CAD_ASSEMBLY_ROWS = [
@@ -1149,6 +1186,16 @@ class ExplodingMornings:
         raise RuntimeError("boom")
 
 
+class FakeSimulate:
+    """What the registry hands cad_simulate to: it answers with a fixed reply."""
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    def run(self, args, last_part=None):
+        return self.reply
+
+
 OTHER_ROWS = [
     Case("get_weather-never-changes", "get_weather", {"location": "Tartu", "when": "now"}, lambda t: ctx_of(),
          '{"condition": "Added to the forecast"}', False, weather_says_added),
@@ -1158,6 +1205,12 @@ OTHER_ROWS = [
          briefing_says),
     Case("morning_briefing-tool-failed", "morning_briefing", {}, lambda t: ctx_of(mornings=ExplodingMornings()),
          'The morning_briefing tool failed: boom', False, briefing_says),
+    Case("cad_simulate-started", "cad_simulate", {"action": "start"}, lambda t: ctx_of(simulate=FakeSimulate(Changed("Testing the Bracket's strength now, sir."))),
+         "Testing the Bracket's strength now, sir.", True),
+    Case("cad_simulate-status", "cad_simulate", {"action": "status"}, lambda t: ctx_of(simulate=FakeSimulate("No test is running, sir.")),
+         "No test is running, sir.", False),
+    Case("cad_simulate-not-set-up", "cad_simulate", {"action": "start"}, lambda t: ctx_of(),
+         "Simulations aren't set up on this PC, sir.", False),
     Case("escalate", "escalate", {"question": "why?"}, lambda t: ctx_of(), 'Handing over to the senior model.', False),
     Case("unknown-tool", "frobnicate", {}, lambda t: ctx_of(), 'Unknown tool: frobnicate', False),
     Case("web_search-is-not-a-client-tool", "web_search", {"query": "x"}, lambda t: ctx_of(), 'Unknown tool: web_search', False),
@@ -1188,7 +1241,7 @@ ADDON_ROWS = [
          "The description must be one line of at most 200 characters. Fix it and call draft_skill again.", False),
 ]
 
-CASES: list[Case] = [*TIMER_ROWS, *MEMORY_ROWS, *PC_ROWS, *CAL_ROWS, *NOTE_ROWS, *PROJECT_ROWS, *SPOTIFY_ROWS,
+CASES: list[Case] = [*CAD_SCRIPT_ROWS, *TIMER_ROWS, *MEMORY_ROWS, *PC_ROWS, *CAL_ROWS, *NOTE_ROWS, *PROJECT_ROWS, *SPOTIFY_ROWS,
                      *CAD_BUILD_ROWS, *CAD_EXPORT_ROWS, *CAD_ASSEMBLY_ROWS, *CAD_API_ROWS, *CRASH_ROWS,
                      *NOTHING_EXPORTED_ROWS, *OTHER_ROWS, *ADDON_ROWS]
 IDS = [c.id for c in CASES]
@@ -1366,3 +1419,83 @@ def test_one_full_and_one_partial_change_say_partly_done(mode, order, tmp_path):
 def test_partly_done_is_a_spoken_line_of_its_own():
     from jarvis.brain import PARTLY_DONE_MSG
     assert PARTLY_DONE_MSG == "Some of that is done, sir, but I lost the connection before I could confirm it."
+
+
+# --- a CAD turn that ends with a failed or unverified build says so itself, whatever the model wrote ---------------
+COULDNT = "I couldn't finish the part, sir: "
+SINGLE_FAILED = row("cad_build-single-failure")  # nothing built: SolidWorks refused the cut
+
+
+def cad_turn(mode, case, *turns, tmp_path):
+    b, asked, ctx = cad_brain(mode, case, *turns, tmp_path=tmp_path)
+    return list(b.respond("build me that")), b
+
+
+@pytest.mark.parametrize("mode", ["api", "ollama", "llama"])
+def test_a_batch_that_stopped_is_never_said_to_be_built(mode, tmp_path):
+    said, b = cad_turn(mode, STOPPED, Turn(content=[tool_use("cad_build", STOPPED.args)], stop_reason="tool_use"),
+                       Turn(["I built the part, sir."]), tmp_path=tmp_path)
+    assert said == ["I built the part, sir.", COULDNT + "step 3 (extrude) didn't work."]
+    last = b.messages[-1]["content"]
+    assert last[-1] == {"type": "text", "text": COULDNT + "step 3 (extrude) didn't work."}  # the model reads it later
+
+
+@pytest.mark.parametrize("mode", ["api", "ollama", "llama"])
+def test_a_build_that_made_nothing_says_why(mode, tmp_path):
+    said, _ = cad_turn(mode, SINGLE_FAILED, Turn(content=[tool_use("cad_build", SINGLE_FAILED.args)],
+                                                 stop_reason="tool_use"),
+                       Turn(["There you are, sir."]), tmp_path=tmp_path)
+    assert said == ["There you are, sir.", COULDNT + "SolidWorks wouldn't cut that."]
+
+
+@pytest.mark.parametrize("mode", ["api", "ollama", "llama"])
+def test_a_finished_build_adds_nothing(mode, tmp_path):
+    said, _ = cad_turn(mode, FINISHED, Turn(content=[tool_use("cad_build", FINISHED.args)], stop_reason="tool_use"),
+                       Turn(["Built it, sir."]), tmp_path=tmp_path)
+    assert said == ["Built it, sir."]
+
+
+def test_a_failed_build_fixed_later_in_the_turn_adds_nothing(tmp_path):
+    said, _ = cad_turn("api", STOPPED,
+                       Turn(content=[tool_use("cad_build", STOPPED.args, id="a")], stop_reason="tool_use"),
+                       Turn(content=[tool_use("cad_build", {"action": "extrude", "depth": 5}, id="b")],
+                            stop_reason="tool_use"),
+                       Turn(["Built it, sir."]), tmp_path=tmp_path)
+    assert said == ["Built it, sir."]
+
+
+def _mock_cad_brain(mode, replies, *turns, tmp_path):
+    b, asked, ctx = brain_for(mode, *turns, tmp_path=tmp_path)
+    ctx.cad = MagicMock()
+    ctx.cad.run.side_effect = lambda name, args: replies[name]
+    return b
+
+
+def test_a_build_whose_check_shows_no_solid_says_so(tmp_path):
+    from jarvis.tools.outcome import Changed
+    replies = {"cad_build": Changed("Sketched a 10 mm circle on the top plane (Sketch1), sir. All 1 steps are built, "
+                                    "sir."),
+               "cad_status": json.dumps({"name": "Part1", "note": "The part has no solid yet."})}
+    b = _mock_cad_brain("api", replies,
+                        Turn(content=[tool_use("cad_build", {"steps": []}, id="a")], stop_reason="tool_use"),
+                        Turn(content=[tool_use("cad_status", {}, id="b")], stop_reason="tool_use"),
+                        Turn(["The part is built, sir."]), tmp_path=tmp_path)
+    assert list(b.respond("build me a disc")) == ["The part is built, sir.", COULDNT + "the part has no solid body."]
+
+
+def test_looking_at_an_empty_part_without_building_adds_nothing(tmp_path):
+    replies = {"cad_status": json.dumps({"name": "Part1", "note": "The part has no solid yet."})}
+    b = _mock_cad_brain("api", replies, Turn(content=[tool_use("cad_status", {})], stop_reason="tool_use"),
+                        Turn(["It's empty so far, sir."]), tmp_path=tmp_path)
+    assert list(b.respond("what's open")) == ["It's empty so far, sir."]
+
+
+@pytest.mark.parametrize("mode", ["api", "llama"])
+def test_a_cad_turn_that_hits_the_round_limit_says_it_isnt_finished(mode, tmp_path):
+    from jarvis.brain import MAX_LOOPS_CAD
+    from jarvis.tools.outcome import Changed
+    turns = [Turn(content=[tool_use("cad_build", {"action": "extrude", "depth": 5}, id=f"c{i}")],
+                  stop_reason="tool_use") for i in range(MAX_LOOPS_CAD + 2)]
+    b = _mock_cad_brain(mode, {"cad_build": Changed("Extruded 5 mm, sir.")}, *turns, Turn(["Never said."]),
+                        tmp_path=tmp_path)
+    assert list(b.respond("build the gearbox")) == [COULDNT + "I ran out of tool rounds before it was done."]

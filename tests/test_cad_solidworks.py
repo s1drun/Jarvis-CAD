@@ -172,7 +172,7 @@ def test_connect_failure_without_an_hresult_is_unknown(monkeypatch):
 def test_no_open_document():
     app = MagicMock()
     app.ActiveDoc = None
-    with pytest.raises(CadError, match="Nothing is open"):
+    with pytest.raises(solidworks.NoDocument, match="open with no document"):
         solidworks.SwApp(app).active_doc()
 
 
@@ -1593,3 +1593,239 @@ def test_a_picture_file_windows_wont_delete_still_gives_the_picture(tmp_path, mo
     doc, _, p = box_part()
     doc.SaveBMP.side_effect = lambda path, w, h: Image.new("RGB", (w, h)).save(path, "BMP") or True
     assert p.view()
+
+
+def test_open_import_loads_a_step_file_as_a_new_part_and_shows_it_whole():
+    app, doc = MagicMock(), MagicMock()
+    app.LoadFile4.return_value = doc
+    part = solidworks.SwApp(app).open_import("C:/data/cad_parts/Plate/Plate.step")
+    assert app.LoadFile4.call_args.args[:2] == ("C:/data/cad_parts/Plate/Plate.step", "")
+    app.OpenDoc6.assert_not_called()
+    doc.ShowNamedView2.assert_called_once_with("*Isometric", 7)
+    doc.ViewZoomtofit2.assert_called_once_with()
+    assert isinstance(part, solidworks.SwPart)
+
+
+def test_open_import_falls_back_to_opendoc6_and_says_when_neither_opens_it():
+    app, doc = MagicMock(), MagicMock()
+    app.LoadFile4.return_value = None
+    app.OpenDoc6.return_value = doc
+    solidworks.SwApp(app).open_import("C:/p/Plate.step")
+    assert app.OpenDoc6.call_args.args[:3] == ("C:/p/Plate.step", 1, 1)
+    app.OpenDoc6.return_value = None
+    with pytest.raises(CadError, match="wouldn't open Plate.step"):
+        solidworks.SwApp(app).open_import("C:/p/Plate.step")
+
+
+# --- saving a part Jarvis opened before opening the next (live 2026-12-17: SolidWorks crashed importing a STEP and
+# an unsaved boat it had open was lost) ------------------------------------------------------------------------------
+
+def test_save_if_dirty_saves_only_a_document_with_unsaved_changes():
+    app, doc = MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = doc
+    doc.GetSaveFlag = True
+    doc.Extension.SaveAs3.return_value = True
+    sw = solidworks.SwApp(app)
+    assert sw.save_if_dirty("Boat.SLDPRT", "C:/parts/Boat/Boat.SLDPRT") == "saved"
+    assert app.GetOpenDocumentByName.call_args.args == ("Boat.SLDPRT",)
+    assert doc.Extension.SaveAs3.call_args.args[:3] == ("C:/parts/Boat/Boat.SLDPRT", 0, 1)
+    doc.GetSaveFlag = False
+    doc.Extension.SaveAs3.reset_mock()
+    assert sw.save_if_dirty("Boat.SLDPRT", "C:/parts/Boat/Boat.SLDPRT") == "clean"
+    doc.Extension.SaveAs3.assert_not_called()
+    app.GetOpenDocumentByName.return_value = None
+    app.GetDocuments = ()
+    assert sw.save_if_dirty("Boat.SLDPRT", "C:/parts/Boat/Boat.SLDPRT") == "gone"
+
+
+def test_save_if_dirty_finds_an_imported_part_by_its_title_among_the_open_documents():
+    """Live 2026-12-17 (SolidWorks 2026): a part imported from STEP (LoadFile4), unsaved and with no path, is titled
+    'Boat.SLDPRT' but GetOpenDocumentByName finds it by no name; GetDocuments lists it."""
+    app, other, doc = MagicMock(), MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = None
+    other.GetTitle, other.GetSaveFlag = "Part3", True
+    doc.GetTitle, doc.GetSaveFlag = "boat.SLDPRT", True
+    app.GetDocuments = (other, doc)
+    doc.Extension.SaveAs3.return_value = True
+    assert solidworks.SwApp(app).save_if_dirty("Boat.SLDPRT", "C:/parts/Boat/Boat.SLDPRT") == "saved"
+    assert doc.Extension.SaveAs3.call_args.args[:3] == ("C:/parts/Boat/Boat.SLDPRT", 0, 1)
+    other.Extension.SaveAs3.assert_not_called()
+
+
+def test_save_if_dirty_says_when_solidworks_wont_save():
+    app, doc = MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = doc
+    doc.GetSaveFlag = True
+    doc.Extension.SaveAs3.return_value = False
+    with pytest.raises(CadError, match="couldn't save Boat.SLDPRT"):
+        solidworks.SwApp(app).save_if_dirty("Boat.SLDPRT", "C:/parts/Boat/Boat.SLDPRT")
+
+
+def test_document_finds_an_open_document_by_name_or_title_and_never_activates():
+    app, doc = MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = doc
+    found = solidworks.SwApp(app).document("Plate.SLDPRT")
+    assert found is not None and found._doc is doc
+    app.ActivateDoc3.assert_not_called()
+    other, shown = MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = None
+    other.GetTitle, shown.GetTitle = "Part3", "plate"  # shown without its extension
+    app.GetDocuments = (other, shown)
+    assert solidworks.SwApp(app).document("Plate.SLDPRT")._doc is shown
+    app.GetDocuments = None
+    assert solidworks.SwApp(app).document("Plate.SLDPRT") is None
+    app.ActivateDoc3.assert_not_called()
+
+
+def test_unsaved_titles_lists_the_open_documents_with_unsaved_changes():
+    app = MagicMock()
+    dirty, clean = MagicMock(), MagicMock()
+    dirty.GetTitle, dirty.GetSaveFlag = "Bracket.SLDPRT", True
+    clean.GetTitle, clean.GetSaveFlag = "Plate.SLDPRT", False
+    app.GetDocuments = [dirty, clean]
+    assert solidworks.SwApp(app).unsaved_titles() == ["Bracket.SLDPRT"]
+    app.GetDocuments = None
+    assert solidworks.SwApp(app).unsaved_titles() == []
+
+
+def test_open_titles_lists_every_open_document():
+    app = MagicMock()
+    a, b = MagicMock(), MagicMock()
+    a.GetTitle, b.GetTitle = "Boat.SLDPRT", "Part1"
+    app.GetDocuments = [a, b]
+    assert solidworks.SwApp(app).open_titles() == ["Boat.SLDPRT", "Part1"]
+    app.GetDocuments = None
+    assert solidworks.SwApp(app).open_titles() == []
+
+
+def test_ready_reads_whether_solidworks_has_finished_starting_up():
+    app = MagicMock()
+    app.StartupProcessCompleted = False
+    assert solidworks.SwApp(app).ready() is False
+    app.StartupProcessCompleted = True
+    assert solidworks.SwApp(app).ready() is True
+
+    class Old:  # a SolidWorks without the property: taken as ready
+        pass
+    assert solidworks.SwApp(Old()).ready() is True
+
+
+def test_open_import_logs_how_long_each_step_took(caplog):
+    import logging
+    app = MagicMock()
+    doc = MagicMock()
+    app.LoadFile4.return_value = doc
+    doc.GetTitle = "Boat.SLDPRT"
+    with caplog.at_level(logging.INFO, logger="jarvis.cad.solidworks"):
+        solidworks.SwApp(app).open_import("C:/parts/Boat/Boat.step")
+    text = caplog.text
+    assert "LoadFile4" in text and "ShowNamedView2" in text and "ViewZoomtofit2" in text
+
+
+
+@pytest.mark.parametrize("desk, live", [("Default", True), ("Winlogon", False), (None, False)])
+def test_the_desktop_is_live_only_when_the_users_desktop_takes_input(monkeypatch, desk, live):
+    # live 2026-12-17: with the session disconnected (lock screen up) an import never returned
+    monkeypatch.setattr(solidworks, "_input_desktop", lambda: desk)
+    assert solidworks.desktop_live() is live
+
+
+def test_the_desktop_counts_as_live_when_it_cant_tell(monkeypatch):
+    def broken():
+        raise OSError("no user32")
+    monkeypatch.setattr(solidworks, "_input_desktop", broken)
+    assert solidworks.desktop_live() is True
+
+
+# --- the Store-Python redirect (live 2026-12-20): Jarvis writes %LOCALAPPDATA%\Jarvis\cad_parts\Boat\Boat.step, but
+# the file really lives under %LOCALAPPDATA%\Packages\PythonSoftwareFoundation...\LocalCache\Local\Jarvis; SolidWorks
+# isn't redirected, so the plain path found nothing ("LoadFile4 ...Boat.step: 0.0 s, nothing"). Every path handed to
+# SolidWorks is the real one. %LOCALAPPDATA%\Temp isn't redirected, so the redirect is emulated with realpath as it
+# measured on this PC: an existing thing inside the data folder resolves into Packages; the data folder itself and
+# a child that doesn't exist yet resolve to the plain path. -------------------------------------------------------
+
+@pytest.fixture
+def redirected(tmp_path, monkeypatch):
+    """(plain data folder, its real folder): realpath patched to resolve like the Store-Python redirect."""
+    import os
+    plain = tmp_path / "Local" / "Jarvis"
+    real = tmp_path / "Local" / "Packages" / "PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0" / "LocalCache" \
+        / "Local" / "Jarvis"
+    (plain / "cad_parts" / "Boat").mkdir(parents=True)
+    (plain / "cad_parts" / "Boat" / "Boat.step").write_text("step")
+    (plain / "cad_parts" / "Boat" / "Boat.SLDPRT").write_text("part")
+    top = os.path.normcase(str(plain))
+
+    def fake_realpath(p, *a, **k):
+        p = os.path.abspath(str(p))
+        n = os.path.normcase(p)
+        if n.startswith(top + os.sep) and os.path.exists(p):
+            return str(real) + p[len(top):]
+        return p
+    monkeypatch.setattr(solidworks, "_realpath", fake_realpath, raising=False)
+    return plain, real
+
+
+def test_open_import_hands_solidworks_the_real_path_of_a_redirected_step(redirected):
+    plain, real = redirected
+    app, doc = MagicMock(), MagicMock()
+    app.LoadFile4.return_value = None
+    app.OpenDoc6.return_value = doc
+    solidworks.SwApp(app).open_import(str(plain / "cad_parts" / "Boat" / "Boat.step"))
+    want = str(real / "cad_parts" / "Boat" / "Boat.step")
+    assert app.LoadFile4.call_args.args[0] == want
+    assert app.OpenDoc6.call_args.args[0] == want
+
+
+def test_open_part_and_insert_hand_solidworks_the_real_path(redirected):
+    plain, real = redirected
+    want = str(real / "cad_parts" / "Boat" / "Boat.SLDPRT")
+    app, doc = MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = None
+    app.OpenDoc6.return_value = doc
+    doc.GetTitle = "Boat.SLDPRT"
+    solidworks.SwApp(app).open_part(str(plain / "cad_parts" / "Boat" / "Boat.SLDPRT"))
+    assert app.GetOpenDocumentByName.call_args.args[0] == want
+    assert app.OpenDoc6.call_args.args[0] == want
+    asm_doc, comp = MagicMock(), MagicMock()
+    asm_doc.GetTitle = "Asm.SLDASM"
+    asm_doc.AddComponent5.return_value = comp
+    comp.Name2 = "Boat-1"
+    app.reset_mock()
+    app.GetOpenDocumentByName.return_value = None
+    try:
+        solidworks.SwAssembly(asm_doc, app).insert(str(plain / "cad_parts" / "Boat" / "Boat.SLDPRT"), (0, 0, 0))
+    except CadError:
+        pass  # only the paths handed over matter here
+    assert app.GetOpenDocumentByName.call_args.args[0] == want
+    assert app.OpenDoc6.call_args.args[0] == want
+    assert asm_doc.AddComponent5.call_args.args[0] == want
+
+
+def test_saves_to_a_new_file_in_a_redirected_folder_go_to_the_real_folder(redirected):
+    plain, real = redirected
+    new = str(plain / "cad_parts" / "Boat" / "Boat (2).SLDPRT")  # doesn't exist yet: its folder does
+    want = str(real / "cad_parts" / "Boat" / "Boat (2).SLDPRT")
+    app, doc = MagicMock(), MagicMock()
+    app.GetOpenDocumentByName.return_value = doc
+    doc.GetSaveFlag = True
+    doc.Extension.SaveAs3.return_value = True
+    assert solidworks.SwApp(app).save_if_dirty("Boat.SLDPRT", new) == "saved"
+    assert doc.Extension.SaveAs3.call_args.args[0] == want
+    part = solidworks.SwPart(doc, app)
+    part.save_as(new)
+    assert doc.Extension.SaveAs3.call_args.args[0] == want
+    part.export(str(plain / "cad_parts" / "Boat" / "Boat-export.step"))
+    assert doc.Extension.SaveAs3.call_args.args[0] == str(real / "cad_parts" / "Boat" / "Boat-export.step")
+    # a new folder in a redirected folder: resolved from the nearest folder that exists
+    part.save_as(str(plain / "cad_parts" / "Ship" / "Ship.SLDPRT"))
+    assert doc.Extension.SaveAs3.call_args.args[0] == str(real / "cad_parts" / "Ship" / "Ship.SLDPRT")
+
+
+def test_a_path_that_is_not_redirected_reaches_solidworks_as_given(tmp_path):
+    (tmp_path / "Plate.step").write_text("step")
+    app, doc = MagicMock(), MagicMock()
+    app.LoadFile4.return_value = doc
+    given = str(tmp_path / "Plate.step").replace("\\", "/")
+    solidworks.SwApp(app).open_import(given)
+    assert app.LoadFile4.call_args.args[0] == given

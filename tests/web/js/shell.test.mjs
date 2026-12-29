@@ -2,9 +2,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { slashIgnored } = await import("../../../src/jarvis/web/static/js/shell.js");
+const { modeName, slashIgnored } = await import("../../../src/jarvis/web/static/js/shell.js");
 
 const el = (tagName, extra = {}) => ({ nodeType: 1, tagName, isContentEditable: false, ...extra });
+
+test("the mode chip says Unrestricted only while the local model is answering that way", () => {
+  assert.equal(modeName({ brain_mode: "api", unrestricted: true, unrestricted_ready: true }), "Claude");
+  assert.equal(modeName({ brain_mode: "local", unrestricted: false, unrestricted_ready: true }), "Local");
+  assert.equal(modeName({ brain_mode: "local", unrestricted: true, unrestricted_ready: false }), "Local");
+  assert.equal(modeName({ brain_mode: "local", unrestricted: true, unrestricted_ready: true }), "Unrestricted");
+  assert.equal(modeName(null), "Claude");
+});
 
 test('"/" is ignored in every input, whatever its type', () => {
   for (const type of ["text", "search", "number", "checkbox", "radio", "range", "color", "file", "date"]) {

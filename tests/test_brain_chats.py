@@ -164,3 +164,62 @@ def test_a_failed_summary_writes_nothing_and_backs_off(tmp_path, monkeypatch):
     now[0] += 10_000  # past the back-off
     list(b.respond("later"))
     assert chats.summary(i) == "- fine now" and chats.meta(i)["summary_done_upto"] > 0
+
+
+# --- a simulation result noted from outside a turn (final review I4) ----------------------------------------------
+
+RESULT = "Fixed at the bottom, the Bracket peaks at 18 MPa: a safety factor of about 2.8 for printed PLA."
+
+
+def sim_result_arrives(b, chats, chat_id):
+    """What sim_announcer does: the exchange into the asking chat's file, then the brain told."""
+    chats.add_exchange(chat_id, "(the test finished)", RESULT)
+    b.note_exchange(chat_id, "(the test finished)", RESULT)
+
+
+def times_sent(request) -> int:
+    return sum(str(m["content"]).count(RESULT) for m in request["messages"])
+
+
+def test_a_result_reaches_the_asking_chats_model_ten_minutes_later(tmp_path):
+    now = [0.0]
+    b, client, chats = make(tmp_path, Turn(["Testing it now, sir."]), Turn(["A thicker wall, sir."]),
+                            clock=lambda: now[0])
+    say(b, chats, "test the bracket")
+    sim_result_arrives(b, chats, chats.current().id)
+    b.note_said(RESULT)  # this chat is current: the announcer notes it as said, too
+    now[0] += 600  # well past SAID_FRESH_S
+    say(b, chats, "make it stronger")
+    assert times_sent(client.requests[-1]) == 1
+    contents = [m["content"] for m in client.requests[-1]["messages"]]
+    assert contents[2:4] == ["(the test finished)", RESULT]
+
+
+def test_a_result_noted_soon_is_sent_once_not_twice(tmp_path):
+    b, client, chats = make(tmp_path, Turn(["Testing it now, sir."]), Turn(["A thicker wall, sir."]))
+    say(b, chats, "test the bracket")
+    sim_result_arrives(b, chats, chats.current().id)
+    b.note_said(RESULT)
+    say(b, chats, "make it stronger")
+    assert times_sent(client.requests[-1]) == 1
+
+
+def test_a_result_that_came_while_another_chat_was_open_is_there_on_coming_back(tmp_path):
+    b, client, chats = make(tmp_path, Turn(["Testing it now, sir."]), Turn(["A thicker wall, sir."]))
+    say(b, chats, "test the bracket")
+    asking = chats.current().id
+    chats.start_new(None)  # he opens another chat but says nothing there: the brain still holds the first one
+    sim_result_arrives(b, chats, asking)
+    chats.open(asking)
+    say(b, chats, "make it stronger")
+    assert times_sent(client.requests[-1]) == 1
+
+
+def test_another_chat_never_gets_the_result(tmp_path):
+    b, client, chats = make(tmp_path, Turn(["Testing it now, sir."]), Turn(["Hello, sir."]))
+    say(b, chats, "test the bracket")
+    asking = chats.current().id
+    chats.start_new(None)
+    sim_result_arrives(b, chats, asking)
+    say(b, chats, "hello")
+    assert times_sent(client.requests[-1]) == 0

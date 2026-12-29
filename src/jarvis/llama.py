@@ -12,6 +12,7 @@ from __future__ import annotations
 import atexit
 import logging
 import ntpath
+import os
 import queue
 import re
 import shlex
@@ -30,34 +31,49 @@ log = logging.getLogger(__name__)
 START_WAIT_S = 180.0  # a cold load of a 35B model from disk; /health answers 503 until it is done
 POLL_S = 1.0
 QUICK_S = 1.0
+TUNE_S = 30.0  # the add-on's strength changes between requests: an answer being written finishes first
 STOP_WAIT_S = 5.0
 IDLE_S = 10 * 60  # unused this long: stop it, freeing graphics memory for games
 IDLE_CHECK_S = 30.0
 VISION_MAX_TOKENS = 160  # the same few spoken sentences as the Ollama vision path
-VISION_TIMEOUT_S = 60.0  # reading a screenshot takes a while on top of the model's generation
+VISION_THINK_ROOM = 400  # on top, for a model that thinks a little whatever it is told (Muse Glimmer)
+VISION_TIMEOUT_S = 90.0  # reading a screenshot takes a while on top of the model's generation
+VISION_LONG_TIMEOUT_S = 180.0  # a longer answer (a description to build a part from) takes longer
 _THINK = re.compile(r"<think>.*?</think>|^.*?</think>|<think>.*$", re.S)  # the last: cut off inside it
 _LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 
-def command_line(server: str, args: str, url: str, mmproj: str = "") -> list[str]:
+def command_line(server: str, args: str, url: str, mmproj: str = "", lora: str = "") -> list[str]:
     """llama-server's command line: its own options (Windows paths stay as typed, quotes come off), the vision
-    projector if one is set, then the host and port Jarvis chooses so it is only reachable from this PC."""
+    projector if one is set, the unrestricted add-on if there is one (loaded, not applied: the server always starts
+    normal and LlamaServer sets its strength), then the host and port Jarvis chooses so it is only reachable from this PC."""
     tokens = [t[1:-1] if len(t) > 1 and t[0] == t[-1] and t[0] in "\"'" else t
               for t in shlex.split(args, posix=False)]
     projector = ["--mmproj", mmproj] if mmproj.strip() else []
-    return [server, *tokens, *projector, "--host", "127.0.0.1", "--port", str(urlsplit(url).port)]
+    addon = ["--lora", lora, "--lora-init-without-apply"] if lora.strip() else []
+    return [server, *tokens, *projector, *addon, "--host", "127.0.0.1", "--port", str(urlsplit(url).port)]
 
 
 class LlamaServer:
     def __init__(self, server: str, args: str, url: str, model: str, vision=None, mmproj: str = "", http: httpx.Client | None = None,
                  popen=subprocess.Popen, sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic, inline: bool = False,
-                 tie: Callable[[object], object] = kill_with_jarvis) -> None:
+                 tie: Callable[[object], object] = kill_with_jarvis, lora: str = "", lora_scale: float = 1.1,
+                 unrestricted: bool = False, lora_found: Callable[[str], bool] = os.path.isfile) -> None:
         """`model` is only the label the model list shows (one server serves one model); `vision` is the Ollama
         that answers "look at my screen" when there is no `mmproj`, the vision projector that lets this server read
         pictures itself."""
         self.server, self.args, self.url, self.model, self._vision = server, args, url, model, vision
         self.mmproj = mmproj.strip()
+        self.lora, self.lora_scale, self.unrestricted, self._lora_found = lora.strip(), lora_scale, unrestricted, lora_found
+        if self.lora:
+            self.lora = os.path.abspath(self.lora)  # the server runs in its own folder
+        self._with_addon = False  # the server Jarvis started was given the add-on
+        self._ended = False  # the last one started ended by itself while loading
+        self._addon_bad = False  # the server ends at once with it, and starts without it
+        self._applied: bool | None = None  # what the server Jarvis started was last told; None = not told yet
+        self._tune_lock = threading.Lock()
+        self.on_retuned: Callable[[], None] | None = None  # the strength changed under a running server: its cache is stale
         self._http = http if http is not None else httpx.Client(base_url=url)
         self._popen, self._sleep, self._clock, self._inline = popen, sleep, clock, inline
         self._tie = tie  # ends the server with Jarvis even when atexit can't (a crash, Task Manager)
@@ -102,10 +118,62 @@ class LlamaServer:
         """What the model list shows: the configured label."""
         return [self.model]
 
+    # --- the unrestricted add-on ---------------------------------------------------------
+    def can_unrestrict(self) -> bool:
+        """Whether the server Jarvis started has the add-on; with none running, whether the next one would."""
+        if self._proc is not None:
+            return self._with_addon
+        return bool(self.lora) and not self._addon_bad and self._lora_found(self.lora)
+
+    def set_unrestricted(self, on: bool) -> None:
+        """Answer with the add-on applied, or without it: now if the server runs, else from its next start."""
+        self.unrestricted = on
+        self._submit(self._retune)
+
+    def _retune(self) -> None:
+        if self.running() and self._tune() and self.on_retuned is not None:
+            self.on_retuned()
+
+    def _tune(self) -> bool:
+        """Give the running server the strength that is wanted. True when that changed something; a failure is
+        logged and tried again before the next request. A server someone else started is asked what it has every
+        time: it may have been restarted, or have no add-on or another one, which is left alone."""
+        if not self.lora:
+            return False
+        with self._tune_lock:
+            on, ours = self.unrestricted, self._proc is not None
+            if ours and (not self._with_addon or self._applied is on):
+                return False
+            scale = self.lora_scale if on else 0.0
+            try:
+                reply = self._http.get("/lora-adapters", timeout=TUNE_S)
+                if reply.status_code == 503:
+                    return False  # still loading: it is told once it is ready
+                reply.raise_for_status()
+                name = ntpath.basename(self.lora).lower()
+                has = next((a for a in reply.json() if ntpath.basename(str(a.get("path"))).lower() == name), None)
+                if has is None:
+                    if on:
+                        log.warning("the running llama-server doesn't have the unrestricted add-on")
+                    return False
+                if abs(has["scale"] - scale) < 0.001:
+                    self._applied = on
+                    return False
+                self._http.post("/lora-adapters", json=[{"id": has["id"], "scale": scale}],
+                                timeout=TUNE_S).raise_for_status()
+            except Exception as e:  # noqa: BLE001
+                log.warning("couldn't turn unrestricted %s: %s", "on" if on else "off", e)
+                return False
+            self._applied = on
+            log.info("unrestricted %s", "on" if on else "off")
+            return True
+
     # --- idle -----------------------------------------------------------------------------
     def touch(self) -> None:
         """A request is going to the model now (the brain calls this): the idle clock starts again."""
         self._last_used = self._clock()
+        if self._proc is not None:
+            self._tune()  # nothing to do unless an earlier try failed or it has only just become ready
 
     def check_idle(self) -> None:
         """Stop the server if Jarvis started it and nothing has used it for IDLE_S."""
@@ -127,6 +195,7 @@ class LlamaServer:
         `gen` is the release count when the start was asked for; a later release cancels it."""
         gen = self._cancel_gen if gen is None else gen
         if self.running():
+            self._tune()
             return True
         if not self.can_start():
             return False
@@ -137,13 +206,26 @@ class LlamaServer:
                 return False  # released while this start was queued
             if self._health() is None and not self._launch():  # nothing on the port: ours to start
                 return False
-            return self._wait_ready(gen)
+            if self._wait_ready(gen):
+                return True
+            if not (self._ended and self._with_addon) or gen != self._cancel_gen:
+                return False
+            log.warning("llama-server ended while loading with the unrestricted add-on: trying without it")
+            self._addon_bad = True
+            if self._launch() and self._wait_ready(gen):
+                return True
+            self._addon_bad = False  # it doesn't start either way: not the add-on's fault
+            return False
 
     def _launch(self) -> bool:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        lora = self.lora if self.can_unrestrict() else ""
+        if self.lora and not lora:
+            log.warning("starting without the unrestricted add-on (missing, or it doesn't load): %s", self.lora)
+        self._applied, self._with_addon, self._ended = None, bool(lora), False
         folder = ntpath.dirname(self.server) or None  # its own folder: it may find its files beside it
         try:
-            proc = self._popen(command_line(self.server, self.args, self.url, self.mmproj), stdin=subprocess.DEVNULL,
+            proc = self._popen(command_line(self.server, self.args, self.url, self.mmproj, lora), stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags,
                                cwd=folder, close_fds=True)
         except Exception as e:  # noqa: BLE001
@@ -172,6 +254,7 @@ class LlamaServer:
                 return False
             if self.running():
                 self._last_used = self._clock()
+                self._tune()  # before anything is asked of it
                 if proc is not None and not self._inline and proc is self._proc:
                     threading.Thread(target=self._watch, args=(proc,), name="llama-idle", daemon=True).start()
                 if self.on_ready is not None:
@@ -182,6 +265,7 @@ class LlamaServer:
                 return True
             if proc is not None and proc.poll() is not None:
                 log.warning("llama-server ended while starting (exit code %s)", proc.poll())
+                self._ended = True
                 with self._proc_lock:
                     if self._proc is proc:
                         self._proc = None
@@ -230,26 +314,39 @@ class LlamaServer:
         self._cancel_gen += 1  # at once, not queued: a start that is still loading stops waiting
         self._submit(self._release)
 
-    def see(self, model: str, system: str, question: str, image_b64: str) -> str:
+    def see(self, model: str, system: str, question: str, image_b64: str, max_tokens: int = VISION_MAX_TOKENS,
+            think: bool | None = None) -> str:
         """Screen vision: llama-server itself when a projector is set, else Ollama's vision model (started first,
-        as nothing else starts it here). httpx.HTTPError when the model can't be reached."""
+        as nothing else starts it here). httpx.HTTPError when the model can't be reached. `max_tokens`: longer
+        for a description to build from than for a spoken answer. `think`: False asks llama-server not to think
+        (a short spoken answer never thinks); Ollama's vision model doesn't think either way."""
         if self.mmproj:
-            return self._see_here(system, question, image_b64)
+            return self._see_here(system, question, image_b64, max_tokens, think)
         if self._vision is None:
             raise httpx.ConnectError("no local vision model is set up")
         self._vision.start()
-        return self._vision.see(model, system, question, image_b64)
+        if max_tokens == VISION_MAX_TOKENS:
+            return self._vision.see(model, system, question, image_b64)
+        return self._vision.see(model, system, question, image_b64, max_tokens=max_tokens)
 
-    def _see_here(self, system: str, question: str, image_b64: str) -> str:
+    def _see_here(self, system: str, question: str, image_b64: str, max_tokens: int = VISION_MAX_TOKENS,
+                  think: bool | None = None) -> str:
         if not self.start():
             raise httpx.ConnectError("llama-server isn't running")
         self.touch()
-        reply = self._http.post("/v1/chat/completions", timeout=VISION_TIMEOUT_S, json={
-            "stream": False, "max_tokens": VISION_MAX_TOKENS,
-            "messages": [{"role": "system", "content": system},
-                         {"role": "user", "content": [
-                             {"type": "text", "text": question},
-                             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}}]}]})
+        short = max_tokens <= VISION_MAX_TOKENS
+        body = {"stream": False, "max_tokens": max_tokens,
+                "messages": [{"role": "system", "content": system},
+                             {"role": "user", "content": [
+                                 {"type": "text", "text": question},
+                                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}}]}]}
+        if short or think is False:  # no thinking, or it uses up the allowance (llama-server honours this; checked
+            body["chat_template_kwargs"] = {"enable_thinking": False}  # live 2026-12-17)
+        if short:  # Muse can't turn thinking off, only down: little of it, and room for it beside the answer
+            body["chat_template_kwargs"]["reasoning_effort"] = "low"
+            body["max_tokens"] = max_tokens + VISION_THINK_ROOM
+        reply = self._http.post("/v1/chat/completions", timeout=VISION_TIMEOUT_S if short else VISION_LONG_TIMEOUT_S,
+                                json=body)
         reply.raise_for_status()
         self.touch()
         try:

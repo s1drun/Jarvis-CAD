@@ -6,7 +6,7 @@ from pathlib import Path
 from jarvis.brain import _NOT_LOCAL
 from jarvis.persona import (CLAUDE_BULLETS, CLAUDE_ONLY_BULLETS, CLAUDE_ONLY_TOOLS, LOCAL_BULLETS, LOCAL_ONLY_BULLETS,
                             LOCAL_PERSONA, PERSONA, system_prompt)
-from jarvis.tools.registry import TOOLS
+from jarvis.tools.registry import LOCAL_ONLY_TOOLS, TOOLS
 
 GOLDEN_FILE = Path(__file__).parent / "fixtures" / "model_strings.json"  # read only by the test that needs it
 TODAY = "Friday, 11 December 2026"
@@ -37,10 +37,10 @@ def _named_in(text: str, names: list[str]) -> set[str]:
 
 
 def test_a_tool_named_in_one_persona_only_is_listed():
-    names = [t["name"] for t in TOOLS] + ["web_search"]
+    names = [t["name"] for t in TOOLS + LOCAL_ONLY_TOOLS] + ["web_search"]
     claude, local = _named_in(PERSONA, names), _named_in(LOCAL_PERSONA, names)
     assert claude - local == CLAUDE_ONLY_TOOLS
-    assert local - claude == set()
+    assert local - claude == {t["name"] for t in LOCAL_ONLY_TOOLS}  # cad_script
     assert CLAUDE_ONLY_TOOLS <= _NOT_LOCAL | {"web_search"}
 
 

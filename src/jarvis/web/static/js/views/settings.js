@@ -23,7 +23,7 @@ const ICONS = { voice: "voice", brain: "brain", weather: "sun", reminders: "bell
 const SECTION_OF = {
   tts_voice: "voice", wake_threshold: "voice", audio_mode: "voice", brain_mode: "brain", local_model: "brain",
   home_city: "weather", units: "weather", morning_briefing: "weather", phone_reminders: "reminders",
-  auto_memory: "brain",
+  auto_memory: "brain", unrestricted: "brain",
 };
 const SUMMARY = "Saved on the PC, the same for every device";
 const SAVED_MS = 2000;
@@ -148,6 +148,13 @@ function brainCard() {
     h("p", { class: "hint" }, "Used in local mode. Get more with ", h("code", { class: "mono", text: "ollama pull <name>" }), "."));
   addControl("local_model", { ...l, els: [model], fill: (value) => { model.value = value; } });
 
+  const free = seg("unrestricted", [["false", "Normal"], ["true", "Unrestricted"]]);
+  const f = row("unrestricted", "Local answers", null, free.group,
+    h("p", { class: "hint", text: "Unrestricted: the local model doesn't refuse questions. It can be wrong all the same. Claude is not affected." }));
+  addControl("unrestricted", { ...f, els: free.buttons, fill: (value) => fillSeg(free.buttons, value) });
+  el.unrestricted = f.row;
+  f.row.hidden = true; // until the server says the add-on is set up
+
   const auto = h("input", { type: "checkbox", id: "s-auto", name: "auto_memory", role: "switch", class: "switch",
     "aria-describedby": "s-auto-hint" });
   auto.addEventListener("change", () => onEdit("auto_memory", auto.checked));
@@ -157,7 +164,7 @@ function brainCard() {
       text: "Jarvis saves lasting facts from a chat by himself and tells you in the chat, with an Undo." }));
   addControl("auto_memory", { ...a, els: [auto], fill: (value) => { auto.checked = value === true; } });
 
-  return card("brain", m.row, l.row, a.row);
+  return card("brain", m.row, l.row, f.row, a.row);
 }
 
 function weatherCard() {
@@ -313,6 +320,11 @@ function onSettings(_, s) {
     fillVoice(); // the options may have changed; the selected value stays the draft's
   }
   fillModels(s && s.local_models);
+  el.unrestricted.hidden = !(s && s.unrestricted_ready === true);
+  if (el.unrestricted.hidden && draft.dirty.has("unrestricted")) { // no unsaved choice may stay where he can't see it
+    edit(draft, "unrestricted", draft.saved.unrestricted);
+    refill(["unrestricted"]);
+  }
   paintUsage();
   paintAbout();
   paint();

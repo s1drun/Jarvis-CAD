@@ -544,7 +544,8 @@ def test_local_tools_have_no_web_search_or_escalate():
     # no senior model to hand over to; cad_view and project_picture are pictures only Claude looks at (other CAD
     # tools since 2026-12-09)
     left_out = {"escalate", "cad_view", "project_picture"}
-    assert [t["name"] for t in local.requests[0]["tools"]] == [t["name"] for t in TOOLS if t["name"] not in left_out]
+    assert [t["name"] for t in local.requests[0]["tools"]] == [t["name"] for t in TOOLS if t["name"] not in left_out] \
+        + ["cad_script"]  # local only (2026-12-17)
 
 
 def test_local_persona():
@@ -1838,12 +1839,13 @@ def test_claude_persona_plans_a_whole_object_before_building_it():
     assert "After a build call cad_status" in cad
 
 
-def test_local_persona_builds_plan_first_like_claude():
-    # the spec (2026-12-09 cad-everything): it works in Claude mode and in local mode; local is offered the tools
-    cad = next(line for line in LOCAL_PERSONA.splitlines() if line.startswith("- SolidWorks"))
-    assert "Claude mode" not in cad and "cad_build" in cad and "wait for yes" in cad and "new_part" in cad
-    assert "After a build call cad_status" in cad and "Never claim a simulation" in cad
-    assert "cad_calc" in cad and "cad_assembly" in cad
+def test_local_persona_makes_new_parts_with_cad_script_and_changes_with_cad_build():
+    # 2026-12-17 (cad-script): local mode makes a new part as one CadQuery script, straight away (hands-off); the
+    # step-by-step tools stay for changes to the open part, and a mechanism still gets a plan and a yes first
+    cad = next(line for line in LOCAL_PERSONA.splitlines() if line.startswith("- New parts"))
+    assert "call cad_script straight away" in cad and "no plan first" in cad and "can't make that reliably" in cad
+    assert "Claude mode" not in cad and "cad_build" in cad and "After a cad_build call cad_status" in cad
+    assert "Never claim a simulation" in cad and "cad_calc" in cad and "cad_assembly" in cad and "on yes" in cad
 
 
 @pytest.mark.parametrize("persona", [PERSONA, LOCAL_PERSONA])
@@ -2077,3 +2079,33 @@ def test_claude_looks_at_the_part_and_the_picture_isnt_kept():
 def test_brain_does_not_re_export_the_persona_names_it_no_longer_reads():
     import jarvis.brain as brain_module
     assert not hasattr(brain_module, "NO_RECORD") and not hasattr(brain_module, "PROJECT_SECTION")
+
+
+# --- the unrestricted local model -----------------------------------------------------------
+def test_unrestricted_phrases_go_to_their_hook_without_any_model_call():
+    b, claude, _ = make(Turn(raise_exc=conn_error()))
+    assert say(b, "go unrestricted") == ["I can't switch brains right now, sir."]
+    b.on_unrestricted = MagicMock(return_value="Unrestricted local mode, sir.")
+    assert say(b, "Jarvis, go unrestricted.") == ["Unrestricted local mode, sir."]
+    b.on_unrestricted.assert_called_once_with(True)
+    b.config = dataclasses.replace(b.config, unrestricted=True, brain_mode="api")
+    b.on_unrestricted.reset_mock()
+    say(b, "back to normal")  # on Claude it is about something else
+    b.on_unrestricted.assert_not_called()
+    claude.requests.clear()
+    b.messages.clear()
+    b.config = dataclasses.replace(b.config, brain_mode="local")
+    say(b, "back to normal")
+    b.on_unrestricted.assert_called_with(False)
+    assert claude.requests == [] and b.messages == []
+
+
+def test_warm_up_after_a_switch_waits_for_the_turn_that_asked():
+    b, _, _ = make()
+    warmed = threading.Event()
+    b.warm_up = warmed.set
+    with b._lock:  # the turn that says "Unrestricted local mode, sir."
+        worker = b.warm_up_soon(after_turn=True)
+        assert not warmed.wait(0.1)
+    worker.join(5)
+    assert warmed.is_set()

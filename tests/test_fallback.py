@@ -1,6 +1,6 @@
 import pytest
 
-from jarvis.fallback import brain_switch, match
+from jarvis.fallback import brain_switch, match, restriction_switch
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -605,3 +605,40 @@ def test_the_project_names_are_read_only_for_an_open_command():
     match("pause", projects=lambda: asked.append(1) or [])
     match("close the project", projects=lambda: asked.append(1) or [])
     assert asked == []
+
+
+@pytest.mark.parametrize("text", ["Go unrestricted.", "Unrestricted mode", "go un-restricted", "Jarvis, go unrestricted please",
+                                  "switch to unrestricted mode", "can you switch to the unrestricted model now?",
+                                  "turn on unrestricted mode", "turn unrestricted mode on", "use the unrestricted model",
+                                  "okay, uncensored mode", "go local unrestricted",
+                                  "unrestricted mode on", "unrestricted local mode", "use the local unrestricted model",
+                                  "switch to an unrestricted model", "switch it to unrestricted",
+                                  "put it in unrestricted mode", "switch the local model to unrestricted",
+                                  "I want unrestricted mode"])
+def test_go_unrestricted(text):
+    assert restriction_switch(text, False) is True and restriction_switch(text, True) is True
+
+
+@pytest.mark.parametrize("text", ["go restricted", "restricted mode", "turn off unrestricted mode",
+                                  "turn unrestricted mode off", "exit unrestricted mode", "okay, leave unrestricted mode",
+                                  "unrestricted off", "unrestricted mode off", "get out of unrestricted mode",
+                                  "back to restricted", "go back to restricted mode"])
+def test_go_restricted(text):
+    assert restriction_switch(text, True) is False and restriction_switch(text, False) is False
+
+
+@pytest.mark.parametrize("text", ["back to normal", "go back to normal, please", "normal mode", "switch to the normal model",
+                                  "back to the normal local model", "back to the normal model", "normal local mode",
+                                  "use the normal model", "let's get back to normal"])
+def test_back_to_normal_means_this_only_while_unrestricted(text):
+    assert restriction_switch(text, True) is False and restriction_switch(text, False) is None
+
+
+@pytest.mark.parametrize("text", ["what is unrestricted mode?", "is the airspace unrestricted?", "don't go unrestricted",
+                                  "are you in unrestricted mode", "set the volume back to normal", "go local",
+                                  "back to Claude", "explain unrestricted land use", "do not turn off unrestricted mode",
+                                  "is unrestricted mode on", "are you unrestricted", "things are back to normal",
+                                  "set it back to normal", "move the files to the unrestricted folder", "unrestricted",
+                                  "I want normal mode explained"])
+def test_talk_about_it_switches_nothing(text):
+    assert restriction_switch(text, True) is None

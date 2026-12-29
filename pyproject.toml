@@ -53,4 +53,6 @@ jarvis = ["web/static/*", "web/static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: needs downloaded models", "real_tool_process: starts a real Python child process"]
+markers = ["slow: needs downloaded models", "real_tool_process: starts a real Python child process",
+           "real_cadquery: runs a script in the real CadQuery venv",
+           "real_freecad: runs the real FreeCADCmd (FreeCAD installed)"]

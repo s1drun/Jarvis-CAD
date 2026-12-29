@@ -227,3 +227,10 @@ def test_see_with_ollama_down():
     ollama, _ = make(FakeOllamaServer(up=False))
     with pytest.raises(httpx.HTTPError):
         ollama.see("qwen2.5vl:7b", "You are Jarvis.", "what is this?", "QUJD")
+
+
+def test_see_can_ask_for_a_longer_answer():
+    server = FakeOllamaServer()
+    ollama, _ = make(server)
+    ollama.see("qwen2.5vl:7b", "s", "q", "QUJD", max_tokens=1500)
+    assert server.requests[-1][2]["options"] == {"num_predict": 1500}

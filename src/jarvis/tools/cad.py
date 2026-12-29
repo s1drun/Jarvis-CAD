@@ -13,6 +13,8 @@ import logging
 import math
 import os
 import re
+import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -22,7 +24,9 @@ from jarvis.cad.fasteners import (_TAP_DRILL, along_axis, nearest_face, printed_
 from jarvis.cad.geometry import PLANE_AXES_TEXT, CadError, edge_selector, holes, pick_face, standard_note
 from jarvis.cad.mech import PrintSettings
 from jarvis.cad.project import Project, clean_name
+from jarvis.sim.source import SwPartInfo
 from jarvis.tools.cad_calc import calc
+from jarvis.tools.cad_script import AWAY_QUEUED, OPENED_IN_SW, STILL_OPENING
 from jarvis.cad.shapes import to_prims
 from jarvis.cad.units import mm_text as _mm, number as _number, present as _present, to_m as _m
 from jarvis.tools.outcome import Changed, same_mark, steps_mark
@@ -31,17 +35,27 @@ from jarvis.tools.outcome import Changed, same_mark, steps_mark
 if TYPE_CHECKING:
     from jarvis.cad.typelib import TypeInfo
     from jarvis.tools.cad_lookup import CadLookup
+    from jarvis.tools.cad_script import CadScript
 
 log = logging.getLogger(__name__)
 
-NAMES = ("cad_status", "cad_build", "cad_export", "cad_assembly", "cad_calc", "cad_api", "cad_lookup", "cad_view")
+NAMES = ("cad_status", "cad_build", "cad_export", "cad_assembly", "cad_calc", "cad_api", "cad_lookup", "cad_view",
+         "cad_script")
+SW_STILL_OPENING = (" SolidWorks is still busy opening the part before, so I didn't open this one there; it's in the "
+                    "files.")
+SW_STARTING = " SolidWorks is still starting up, so I didn't open the part there; it's in the files."
+SIM_SW_BUSY = ("SolidWorks is still busy (opening a part, or an earlier call hasn't returned), sir, so I can't take "
+               "the part from it now; try again in a moment.")
+SIM_SW_STARTING = "SolidWorks is still starting up, sir, so I can't take the part from it yet; try again in a moment."
+SIM_WAIT_S = 30.0  # how long the simulation waits for SolidWorks to answer one call (a hung one never holds a turn)
+OPEN_WAIT_S = 30.0  # how long a finished cad_script part waits for SolidWorks to open it (an import dialog can hang)
 VIEW_NOTE = "The part open in SolidWorks, seen from the isometric view (Y up)."
 NOT_ACCEPTED = "SolidWorks didn't accept that, sir."  # an error that isn't a CadError (a COM error), as a sentence
 SAVE_FAILED = " But I couldn't save it in the project, sir."  # built, and then the save raised
 ACTIONS = ("new_project", "new_part", "sketch", "sketch_rectangle", "sketch_circle", "extrude", "cut", "revolve", "hole", "fillet",
            "chamfer", "shell", "plane", "axis", "helix", "sweep", "loft", "thread",
            "cosmetic_thread", "hole_wizard", "rib", "draft", "dome",
-           "text", "pattern", "mirror", "set_dimension", "material", "save", "undo")
+           "text", "pattern", "mirror", "set_dimension", "material", "save", "undo", "delete")
 MAX_HOLES = 50
 MAX_STEPS = 80
 _PLANES = ("front", "top", "right")
@@ -175,6 +189,15 @@ def api_types(data_dir: Path) -> Callable[[], "TypeInfo"]:
     return load
 
 
+NO_SOLID_NOTE = "The part has no solid yet."  # cad_status's note; the brain reads it as a build not finished
+
+
+def _file_key(path: str) -> str:
+    """A file's path as compared: SolidWorks gives the real path (solidworks.real_path), the project the one it
+    wrote, and case and slashes may differ."""
+    return os.path.normcase(os.path.normpath(os.path.realpath(path)))
+
+
 class Cad:
     """The CAD tools over a connector (solidworks.connect; a fake in tests). Remembers, per open document, which
     features each thing built made, so "undo that" removes a whole hole and not half of it."""
@@ -185,15 +208,50 @@ class Cad:
                  settings: PrintSettings = PrintSettings(),
                  api_types: Callable[[], "TypeInfo"] | None = None,
                  interface_of: Callable[[object], str] | None = None,
-                 lookup: "CadLookup | None" = None) -> None:
-        self._connect = connect
+                 lookup: "CadLookup | None" = None, script: "CadScript | None" = None,
+                 desktop_live: Callable[[], bool] = lambda: solidworks.desktop_live(), poll_s: float = 15.0) -> None:
+        self._desktop_live = desktop_live
+
+        def guarded() -> object:
+            # No SolidWorks call while the PC is locked or the remote session is disconnected: an import then never
+            # returned and the next call crashed SolidWorks (live 2026-12-17).
+            if not desktop_live():
+                raise CadError(solidworks.AWAY)
+            return connect()
+
+        self._connect = guarded
+        # Parts built while the user was away, opened in SolidWorks when the desktop is back (oldest first; a newer
+        # version of a part replaces its older one). Kept in memory only: a restart forgets them (they're in files).
+        self.queued: list[Path] = []
+        self._poll_s = poll_s
+        self._poller: threading.Thread | None = None
+        self._queue_lock = threading.Lock()
         self.lookup = lookup
+        self.scripts = script  # cad_script: a whole part from one CadQuery script (None: not set up)
+        if script is not None and script.show is None:
+            script.show = self._show_step
+        if script is not None and script.before_keep is None:
+            script.before_keep = self._save_open_parts
+        if script is not None and script.project_root is None:
+            script.project_root = self._script_root
+        if script is not None and script.on_kept is None:
+            script.on_kept = self._record_script_part
+        if script is not None and script.name_taken is None:
+            script.name_taken = self._part_name_taken
+        # The SolidWorks documents cad_script opened this session (title -> the .SLDPRT in its part folder): saved
+        # before the next part is opened, so a crash while importing never loses changes made to them.
+        self._sw_opened: dict[str, Path] = {}
+        self._opening: threading.Thread | None = None  # the import running in SolidWorks, if it hasn't returned
+        self._sim_worker: threading.Thread | None = None  # the simulation's last call into SolidWorks
+        self._not_opened: set[str] = set()  # part names not to open: a document of that name is open, not Jarvis's
         self._exists = exists
         self._save_dir = save_dir
         self.project_name: Callable[[], str | None] = lambda: None  # the open Jarvis project's name, if any
         self.on_project_started: Callable[[Path], None] | None = None  # told the folder of each new CAD project
         self.settings = settings
-        self._history: dict[str, list[tuple[str, list[str]]]] = {}  # per document: (what, features it made)
+        # Per document, what each step of mine did, newest last: (what, the features it made) for a step that built,
+        # or (what, [], how to set it back) for a change of a dimension or the material, which "undo" sets back.
+        self._history: dict[str, list[tuple]] = {}
         # The open project: its parts by document title, the steps each was built with, which are not saved yet,
         # and the parts a cad_build call touched (saved when the call ends well).
         self.project: Project | None = None
@@ -210,8 +268,202 @@ class Cad:
         self.api = CadApi(self, api_types or (lambda: (_ for _ in ()).throw(CadError(
             "SolidWorks commands aren't set up, sir."))), interface_of)
 
+    def script(self, args: dict, failed_before: int = 0, last_part: str | None = None) -> str:
+        """cad_script: needs no SolidWorks (a running one shows the part). `failed_before`: the failed cad_script
+        runs of this part so far (the brain counts them)."""
+        if self.scripts is None:
+            return "CadQuery scripts aren't set up, sir."
+        try:
+            return self.scripts.run(args if isinstance(args, dict) else {}, failed_before, last_part)
+        except CadError as e:
+            return str(e)
+        except Exception:  # noqa: BLE001 - a failure must be a sentence, not a crashed turn
+            log.exception("cad_script failed")
+            return "The cad_script tool failed on my side, sir."
+
+    def _script_root(self) -> Path | None:
+        """Where cad_script saves: None with no Jarvis project current (the shared parts folder); else the open
+        CAD project's folder, made and tied now (once) when the project has none yet."""
+        if self.project_name() is None:
+            return None
+        if self.project is None:
+            self._start_project({})
+        return self.project.folder
+
+    def _part_name_taken(self, name: str) -> bool:
+        return self.project is not None and (name in self.project.parts() or name in self._project_steps)
+
+    def _record_script_part(self, stem: str, step: Path) -> None:
+        """A part cad_script kept in the open CAD project's folder, noted in its project.json (kind "script")."""
+        if self.project is None:
+            return
+        self.project.add_part(stem, [], {"kind": "script"}, step)
+        self._project_steps[stem] = []  # known to cad_build's duplicate-name check
+        self._project_info[stem] = {"kind": "script"}
+        self.project.save()
+
+    def _show_step(self, path: Path) -> str:
+        """Open a finished part's STEP in a running SolidWorks (never starting one), on its own thread with its own
+        COM set-up, waiting at most OPEN_WAIT_S: an import dialog in SolidWorks never holds the turn."""
+        said: list[str] = []
+        if path.stem in self._not_opened:
+            self._not_opened.discard(path.stem)
+            return ""
+        if not self._desktop_live():
+            self._queue(path)
+            return AWAY_QUEUED
+        if self._import_pending():
+            # live 2026-12-17: a second import while one hadn't returned crashed SolidWorks 2026 (twice)
+            return SW_STILL_OPENING
+
+        def work() -> None:
+            try:
+                app = self._connect()
+                ready = getattr(app, "ready", None)
+                if callable(ready) and not ready():
+                    said.append(SW_STARTING)
+                    return
+                part = app.open_import(str(path))
+                title = getattr(part, "title", None)
+                if isinstance(title, str) and title:
+                    self._sw_opened[title] = path.with_suffix(".SLDPRT")
+                said.append(OPENED_IN_SW)
+            except CadError as e:
+                if str(e) in (solidworks.NOT_RUNNING, solidworks.PYWIN32_MISSING):
+                    said.append(" SolidWorks isn't running, so the part is only in the files.")
+                else:
+                    said.append(f" SolidWorks didn't open it: {e}")
+            except Exception:  # noqa: BLE001 - a COM error: the files are there either way
+                log.exception("couldn't open %s in SolidWorks", path)
+                said.append(" SolidWorks didn't open it, but the files are there.")
+
+        worker = threading.Thread(target=work, name="cad-open", daemon=True)
+        self._opening = worker
+        worker.start()
+        worker.join(OPEN_WAIT_S)
+        return said[0] if said else STILL_OPENING
+
+    def _queue(self, path: Path) -> None:
+        with self._queue_lock:
+            self.queued = [p for p in self.queued if p.stem != path.stem] + [path]
+            if self._poller is None or not self._poller.is_alive():
+                self._poller = threading.Thread(target=self._open_queued, name="cad-queue", daemon=True)
+                self._poller.start()
+
+    def _open_queued(self) -> None:
+        """Wait for the user's desktop, then open the queued parts in SolidWorks one at a time, oldest first, each
+        when SolidWorks is ready and no import is running; ends when the queue is empty."""
+        while True:
+            with self._queue_lock:
+                if not self.queued:
+                    self._poller = None
+                    return
+                path = self.queued[0]
+            time.sleep(self._poll_s)
+            if not self._desktop_live() or self._import_pending():
+                continue
+            try:
+                app = self._connect()
+                ready = getattr(app, "ready", None)
+                if callable(ready) and not ready():
+                    continue
+            except Exception:  # noqa: BLE001 - not running yet, or away again: wait
+                continue
+            with self._queue_lock:
+                if not self.queued or self.queued[0] != path:
+                    continue  # the queue changed while waiting (a newer version replaced it): look again
+                self.queued.pop(0)
+            if not path.exists():
+                continue  # moved on (a newer version replaced it)
+            self._save_open_parts(path.stem)
+            if path.stem in self._not_opened:
+                self._not_opened.discard(path.stem)
+                continue
+            self._opening = threading.current_thread()
+            try:
+                part = app.open_import(str(path))
+                title = getattr(part, "title", None)
+                if isinstance(title, str) and title:
+                    self._sw_opened[title] = path.with_suffix(".SLDPRT")
+            except Exception:  # noqa: BLE001 - the files are there either way
+                log.exception("couldn't open the queued %s in SolidWorks", path)
+            finally:
+                self._opening = None
+
+    def _import_pending(self) -> bool:
+        """An import into SolidWorks hasn't returned, or a simulation call into it hung: no other call goes in."""
+        return any(t is not None and t.is_alive() for t in (self._opening, self._sim_worker))
+
+    def _save_open_parts(self, stem: str = "") -> str:
+        """Before a new part is opened (live 2026-12-17: SolidWorks crashed importing a STEP and an unsaved part it
+        had open was lost): save each part cad_script opened this session that has unsaved changes, as .SLDPRT in
+        its part folder; never a document Jarvis didn't open (those are only mentioned). A sentence per thing done,
+        each starting with a space; "" when there was nothing to do or SolidWorks isn't running.
+        A document already open under the new part's name (`stem`) is closed when Jarvis opened it (saved first),
+        or else the new part isn't opened there: live 2026-12-17, SolidWorks 2026 crashed importing Boat.step with
+        an unsaved Boat.SLDPRT open."""
+        said: list[str] = []
+        if self._import_pending():
+            return ""  # SolidWorks is still in the last import: no calls into it now
+
+        def work() -> None:
+            try:
+                app = self._connect()
+            except Exception:  # noqa: BLE001 - not running (or no pywin32): nothing to save
+                return
+            saved = []
+            for title, target in list(self._sw_opened.items()):
+                if not target.parent.is_dir():
+                    continue
+                try:
+                    state = app.save_if_dirty(title, str(target))
+                except Exception:  # noqa: BLE001 - say so, and go on opening the new part
+                    log.warning("couldn't save %s before opening a new part", title, exc_info=True)
+                    said.append(f" I couldn't save your changes to {title} first.")
+                    continue
+                if state == "saved":
+                    saved.append(title)
+                elif state == "gone":
+                    del self._sw_opened[title]
+            for title in saved:
+                said.append(f" Before opening it, I saved your changes to {title} in its part folder.")
+            failed = {t for t in self._sw_opened if f" I couldn't save your changes to {t} first." in said}
+            try:
+                clash = [t for t in app.open_titles() if _doc_stem(t) == stem.lower()] if stem else []
+            except Exception:  # noqa: BLE001 - can't tell: opened as before
+                log.warning("couldn't list the documents open in SolidWorks", exc_info=True)
+                clash = []
+            for title in clash:
+                if title in self._sw_opened and title not in failed:
+                    try:
+                        app.close(title)
+                        del self._sw_opened[title]
+                        said.append(f" I closed the old {title} in SolidWorks to open the new version.")
+                        continue
+                    except Exception:  # noqa: BLE001 - then it stays, and the new one isn't opened
+                        log.warning("couldn't close %s", title, exc_info=True)
+                self._not_opened.add(stem)
+                said.append(f" {title} is already open in SolidWorks and Jarvis didn't open it, so the new part "
+                            "isn't opened there (two documents of one name can crash SolidWorks); it's in the files."
+                            if title not in self._sw_opened else
+                            f" The old {title} is still open in SolidWorks, so the new version isn't opened there; "
+                            "it's in the files.")
+            try:
+                others = [t for t in app.unsaved_titles() if t not in self._sw_opened]
+            except Exception:  # noqa: BLE001 - only a note
+                others = []
+            for title in others:
+                said.append(f" Unsaved changes in {title} were left alone: Jarvis didn't open it.")
+
+        worker = threading.Thread(target=work, name="cad-save", daemon=True)
+        worker.start()
+        worker.join(OPEN_WAIT_S)
+        return "".join(said)
+
     def run(self, name: str, args: dict) -> str:
         a = args if isinstance(args, dict) else {}
+        if name == "cad_script":
+            return self.script(a)
         try:
             if name == "cad_calc":  # numbers only: no SolidWorks needed
                 return calc(a, self.settings)
@@ -219,6 +471,10 @@ class Cad:
                 if self.lookup is None:
                     return "SolidWorks' API help isn't set up, sir."
                 return self.lookup.run(a)
+            if self._import_pending():
+                # as the simulation's calls: a call into SolidWorks while a STEP import hasn't returned (or a call
+                # that hung) can crash it (live 2026-12-17)
+                return SIM_SW_BUSY
             app = self._connect()
             if name == "cad_status":
                 return self._status(app)
@@ -247,7 +503,10 @@ class Cad:
     # --- cad_status -----------------------------------------------------------------------------------
 
     def _status(self, app) -> str:
-        part = app.active_doc()
+        try:
+            part = app.active_doc()
+        except solidworks.NoDocument:  # told apart from "not running": a build carries on with a new part
+            return f"{solidworks.NO_DOCUMENT} A build starts a new part itself."
         info: dict = {"name": part.title, "type": part.kind, "units": part.units() or "unknown",
                       "coordinates": "the part's own, in mm, Y up (the top plane's normal). A sketch's points are "
                                      f"the two model axes of its plane: {PLANE_AXES_TEXT}."}
@@ -265,7 +524,7 @@ class Cad:
                                       for n, v, ang in dims}
             box = part.bounding_box()
             if box is None:
-                info["note"] = "The part has no solid yet."
+                info["note"] = NO_SOLID_NOTE
             else:
                 lo, hi = box
                 info["size_mm"] = {axis: round((hi[i] - lo[i]) * 1000, 2) for i, axis in enumerate("xyz")}
@@ -303,6 +562,11 @@ class Cad:
             raise CadError("The open document is a drawing, sir; I can export that to PDF.")
         if ext == ".stl" and part.kind == "assembly":
             raise CadError("I can export an assembly as STEP, sir, but not as STL.")
+        return Changed(f"Exported {os.path.basename(self.export_file(part, ext))} next to the file, sir.")
+
+    def export_file(self, part, ext: str) -> str:
+        """Export `part` next to its saved file in the format of `ext` (.step, .stl, .pdf), never overwriting (a new
+        name "(2)", "(3)" ... instead); the path written."""
         path = part.path
         if not path:
             raise CadError("Save the file first, sir (I can: say what to call it); I export next to the saved file.")
@@ -313,7 +577,104 @@ class Cad:
             n += 1
             target = os.path.join(folder, f"{stem} ({n}){ext}")
         part.export(target)
-        return Changed(f"Exported {os.path.basename(target)} next to the file, sir.")
+        return target
+
+    # --- simulation: the part's document, never starting SolidWorks ------------------------------------
+
+    def _sim_call(self, work: Callable[[object], object],
+                  on_late: Callable[[object], None] | None = None) -> object:
+        """Run `work(app)` for the simulation the way every other SolidWorks path is guarded: never while an import
+        (or an earlier call that hung) hasn't returned, never while the desktop is away, never into a SolidWorks
+        still starting; on its own thread (its own COM set-up) waited for at most SIM_WAIT_S, so a hung SolidWorks
+        never holds Jarvis's turn. CadError with a sentence when SolidWorks can't be asked now. `on_late(value)` is
+        run on the worker when `work` returns after the caller stopped waiting (to undo what nobody now expects)."""
+        if self._import_pending():
+            raise CadError(SIM_SW_BUSY)
+        if not self._desktop_live():
+            raise CadError(solidworks.AWAY)
+        box: dict = {}
+        handover = threading.Lock()  # the worker's answer and the caller giving up on it never cross
+
+        def run() -> None:
+            try:
+                app = self._connect()
+                ready = getattr(app, "ready", None)
+                if callable(ready) and not ready():
+                    raise CadError(SIM_SW_STARTING)
+                value = work(app)
+            except BaseException as e:  # noqa: BLE001 - handed to the caller's thread
+                with handover:
+                    box["error"] = e
+                return
+            with handover:
+                late = box.get("gave_up", False)
+                box["value"] = value
+            if late and on_late is not None:
+                try:
+                    on_late(value)
+                except Exception:  # noqa: BLE001 - a clean-up on a worker nobody waits for: logged only
+                    log.exception("couldn't undo a SolidWorks call that finished after the wait")
+
+
+        worker = threading.Thread(target=run, name="cad-sim", daemon=True)
+        self._sim_worker = worker
+        worker.start()
+        worker.join(SIM_WAIT_S)
+        with handover:
+            if "value" not in box and "error" not in box:
+                box["gave_up"] = True
+        if box.get("gave_up"):
+            log.warning("SolidWorks didn't answer the simulation's call within %s s", SIM_WAIT_S)
+            raise CadError(SIM_SW_BUSY)
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def sim_part(self, sldprt: Path) -> SwPartInfo:
+        """Whether the part's document is open in a running SolidWorks, its material and whether it has unsaved
+        changes. `open` is False when SolidWorks isn't running, the desktop is locked, an import is pending,
+        SolidWorks is still starting or doesn't answer in time, or the document isn't open; nothing is started."""
+        closed = SwPartInfo(False, None, False)
+
+        def work(app) -> SwPartInfo:
+            part = app.document(Path(sldprt).name)
+            if part is None:
+                return closed
+            return SwPartInfo(True, part.material(), part.title in set(app.unsaved_titles()))
+
+        try:
+            return self._sim_call(work)
+        except Exception:  # noqa: BLE001 - not running, locked, busy or a COM error: treated as not open
+            return closed
+
+    def active_part(self) -> Path | None:
+        """The saved SolidWorks part in front, or None on any error or when SolidWorks can't be asked now (guarded
+        as `_sim_call`; never starts SolidWorks)."""
+        def work(app) -> Path | None:
+            path = app.active_doc().path
+            return Path(path) if path else None
+
+        try:
+            return self._sim_call(work)
+        except Exception:  # noqa: BLE001 - not running, locked, busy, nothing open
+            return None
+
+    def export_step(self, sldprt: Path) -> Path:
+        """Export the open document of `sldprt` as a STEP next to it, never overwriting; the path written. CadError
+        when SolidWorks can't be asked now (`_sim_call`) or hasn't got the part open."""
+        def work(app) -> Path:
+            part = app.document(Path(sldprt).name)
+            if part is None:
+                raise CadError(f"SolidWorks hasn't got {Path(sldprt).name} open, sir.")
+            return Path(self.export_file(part, ".step"))
+
+        def late(path) -> None:
+            # he was told SolidWorks was busy, so this STEP was never used: remove it. export_file only ever writes
+            # a name that wasn't there, so the file is this export's own, never one of his.
+            log.info("removing %s: its export finished after the simulation stopped waiting", path)
+            Path(path).unlink(missing_ok=True)
+
+        return self._sim_call(work, on_late=late)
 
     # --- cad_build ------------------------------------------------------------------------------------
 
@@ -396,7 +757,7 @@ class Cad:
 
     def _record(self, part, step: dict) -> None:
         """A step that worked on a project part: kept with the part, and the part is saved when the call ends."""
-        name = self._project_titles.get(part.title)
+        name = self._project_part(part)
         if name is None:
             return
         self._project_steps[name].append(dict(step))
@@ -410,16 +771,39 @@ class Cad:
         if all(n != name for _, n in self._touched):  # by name: every ActiveDoc is a new COM wrapper
             self._touched.append((part, name))
 
+    def _project_part(self, part) -> str | None:
+        """The project part name of an open document: one I built or opened this session by its title, else one he
+        opened himself, by its file (live 2026-12-18: hull_v3, opened by hand, was made stronger and its steps
+        never reached project.json). The latter isn't taken into _project_titles: close_built never closes his
+        own window."""
+        name = self._project_titles.get(part.title)
+        if name is not None or self.project is None:
+            return name
+        path = getattr(part, "path", "") or ""
+        if not path:
+            return None
+        want = _file_key(path)
+        for name, value in self.project.parts().items():
+            if value.get("file") and _file_key(str(value["file"])) == want and name not in self._unsaved:
+                return name
+        return None
+
     def _gears(self, steps: list[dict]) -> list[tuple[int, float]]:
         """The gear shapes a part's recorded steps leave in it, in order: each step that adds features adds its
-        gears, an undo takes the newest step's away again (as the undo history does)."""
+        gears, an undo takes the newest step's away again (as the undo history does). An undo that skipped steps
+        whose features were gone, or a delete that emptied steps, is recorded with the steps it dropped, counted
+        from the newest (`dropped`), and drops the same ones here."""
         stack: list[list[tuple[int, float]]] = []
         for step in steps:
             action = str(step.get("action") or "").strip().lower()
-            if action == "undo":
-                if stack:
-                    stack.pop()
-            elif action not in ("new_part", "set_dimension", "material", "save"):
+            if action in ("undo", "delete"):
+                dropped = step.get("dropped", [1] if action == "undo" else [])
+                for back in sorted({int(d) for d in dropped if isinstance(d, (int, float))}, reverse=True):
+                    if 0 < back <= len(stack):
+                        del stack[-back]
+            elif action in ("set_dimension", "material"):
+                stack.append([])  # a change: what an undo straight after it sets back
+            elif action not in ("new_part", "save"):
                 stack.append([(int(float(s["teeth"])),
                                float(s["module"]) if _present(s.get("module")) else float(self.settings.module))
                               for s in step.get("shapes") or [] if isinstance(s, dict)
@@ -512,28 +896,41 @@ class Cad:
                 self._unsaved.add(name)
                 self._record(part, a)
             return Changed(said)
-        part = app.active_doc()
+        try:
+            part, started = app.active_doc(), ""
+        except solidworks.NoDocument:
+            # SolidWorks open with nothing in it: a build starts its own part (live: local mode stopped, saying
+            # nothing was open). Not for a change to what isn't there, nor a project part, which needs its name.
+            if action in ("undo", "set_dimension", "material", "save", "delete"):
+                raise
+            if self.project is not None:
+                raise CadError(f"{solidworks.NO_DOCUMENT} In a project, start the part with new_part and its "
+                               f"name.") from None
+            part, started = app.new_part(), "Started a new part, sir. "
+            self._history[part.title] = []
+        said = self._in_part(part, action, a)
+        return Changed(started + said) if started else said
+
+    def _in_part(self, part, action: str, a: dict) -> str:
+        """A step in the open part (every one that returns built or changed something: a refusal raises)."""
         if part.kind not in _BUILD_KINDS:
             raise CadError(f"The open document is a{'n' if part.kind[0] in 'ae' else ''} {part.kind}, sir; "
                            f"I only build in parts.")
         steps = self._history.setdefault(part.title, [])
         if action == "undo":
-            if steps:
-                what, names = steps.pop()
-            else:  # nothing of Jarvis's left: the newest modelling feature
-                feats = part.features()
-                if not feats:
-                    raise CadError("There's nothing to undo, sir.")
-                what, names = "last step", [feats[-1][0]]
-            part.delete_features(names)
-            self._record(part, a)
-            return Changed(f"Undid the {what}, sir.")
-        if action == "save" and part.title in self._project_titles:
-            raise CadError(f"{self._project_titles[part.title]} is a part of the project, sir; the project saves it "
+            return self._undo(part, steps, a)
+        if action == "delete":
+            return self._delete(part, steps, a)
+        if action == "save" and self._project_part(part) is not None:
+            raise CadError(f"{self._project_part(part)} is a part of the project, sir; the project saves it "
                            f"itself, in {self.project.folder.name}.")
         if action in ("set_dimension", "material", "save"):
-            said = self._change(part, action, a)  # changes, not new features: nothing to undo by deleting
+            # changes, not new features: undo sets a dimension or the material back (live 2026-12-18: an undo after
+            # "walls to 8 mm" deleted the step before it instead, and the walls stayed 8 mm)
+            back = self._set_back(part, action, a)
+            said = self._change(part, action, a)
             if action != "save":
+                steps.append(back)
                 self._record(part, a)
             return Changed(said)  # a dimension set, a material given or the part saved (a refusal raises)
         before = set(part.feature_names())
@@ -542,6 +939,90 @@ class Cad:
         steps.append((what, made))
         self._record(part, a)
         return Changed(said)  # every step of the _do family built something (a refusal raises)
+
+    def _undo(self, part, steps: list[tuple], a: dict) -> str:
+        """Take back my newest step: delete the features it made, or set back the dimension or material it changed.
+        A step whose features are all gone already (deleted by hand, by cad_api or by delete) is skipped, never said
+        as undone. With nothing of mine left, the newest modelling feature goes (after a restart, "undo that")."""
+        have = set(part.feature_names())
+        i = len(steps)  # steps[i:] are gone already; they leave the history only when this undo works
+        while i and steps[i - 1][1] and not any(n in have for n in steps[i - 1][1]):
+            i -= 1
+        gone = len(steps) - i
+        record = dict(a, dropped=list(range(1, gone + 2))) if gone else a  # as _gears replays it
+        if i:
+            entry = steps[i - 1]
+            if len(entry) > 2:  # a change: set it back
+                said = entry[2]()  # a CadError (a material can't be taken off) leaves every step as it was
+                del steps[i - 1:]
+                self._record(part, record)
+                return Changed(said)
+            what, names = entry[0], entry[1]
+        else:
+            feats = part.features()
+            if not feats:
+                raise CadError("There's nothing to undo, sir.")
+            what, names = "last step", [feats[-1][0]]
+        part.delete_features(names)
+        del steps[max(i - 1, 0):]
+        self._record(part, record)
+        return Changed(f"Undid the {what}, sir.")
+
+    def _set_back(self, part, action: str, a: dict) -> tuple:
+        """The undo entry of a change, read before it is made: (what, [], a call that sets it back and says so)."""
+        if action == "set_dimension":
+            name = str(a.get("name") or "").strip()
+            old = {n: (v, ang) for n, v, ang in part.dimensions()}.get(name)
+            if old is None:
+                return ("change", [], lambda: "")  # the change refuses it itself
+            value, angle = old
+            said = (f"{_mm(round(math.degrees(value), 6))} degrees" if angle else f"{_mm(round(value * 1000, 6))} mm")
+
+            def dim_back() -> str:
+                part.set_dimension(name, value)
+                return f"Undid the change of {name}, sir: it is {said} again."
+            return (f"change of {name}", [], dim_back)
+        if action == "material":
+            old = part.material()
+
+            def material_back() -> str:
+                if not old:
+                    raise CadError("The part had no material before, sir, and I can't take one off; name the one "
+                                   "it should have instead.")
+                part.set_material(old)
+                return f"Undid the change of material, sir: it is {old} again."
+            return ("change of material", [], material_back)
+        return ("save", [], lambda: "")
+
+    def _delete(self, part, steps: list[tuple], a: dict) -> str:
+        """Remove features by name with their sketches (to replace an old section after building a new one: undo
+        only takes back my newest step). Every name is checked first; nothing is removed if one is wrong. Steps of
+        mine whose features are all gone leave the undo history."""
+        wanted = a.get("features")
+        wanted = [wanted] if isinstance(wanted, str) else wanted
+        if not isinstance(wanted, list) or not wanted or not all(isinstance(n, str) and n.strip() for n in wanted):
+            raise CadError("Which features should I remove, sir? Give their names; cad_status lists them.")
+        tree = part.feature_names()
+        by_lower = {n.lower(): n for n in tree}
+        names, missing = [], []
+        for n in wanted:
+            found = by_lower.get(n.strip().lower())
+            if found is None:
+                missing.append(n.strip())
+            elif found not in names:
+                names.append(found)
+        if missing:
+            feats = [n for n, _ in part.features()][:_FEATURES_SHOWN]
+            there = f" The part has {_and(feats)}." if feats else ""
+            raise CadError(f"There is no feature called {_and(missing)}, sir; I removed nothing.{there}")
+        part.delete_features(names)
+        have = set(part.feature_names())
+        kept = [not s[1] or any(n in have for n in s[1]) for s in steps]
+        # which steps left, counted from the newest, so the project's gear info (_gears) drops the same ones
+        dropped = [len(steps) - i for i, k in enumerate(kept) if not k]
+        steps[:] = [s for s, k in zip(steps, kept) if k]
+        self._record(part, dict(a, dropped=dropped))
+        return Changed(f"Removed {_and(names)}, sir. A removal can't be undone by me.")
 
     def _do(self, part, action: str, a: dict) -> tuple[str, str]:
         """Run one step that adds features; returns (what to say, what undo calls it)."""
@@ -786,7 +1267,8 @@ class Cad:
                 raise CadError("There's no last step of mine to copy, sir; name the features (cad_status lists "
                                "them).")
             types = dict(part.features())
-            names = [n for n in steps[-1][1] if n in types and types[n] not in _SKETCH_TYPES]
+            built = [s for s in steps if s[1]]  # a dimension or material change made nothing to copy
+            names = [n for n in (built[-1][1] if built else []) if n in types and types[n] not in _SKETCH_TYPES]
             if not names:
                 raise CadError("My last step made nothing solid to copy, sir; name the features.")
             return names
@@ -914,3 +1396,9 @@ def _target(on: str) -> str:
     if on.endswith("face"):
         return f"the {on}"
     return f"the {on} plane" if on in _PLANES else on
+
+
+def _doc_stem(title: str) -> str:
+    """A SolidWorks document's title without its extension, lower case: "Boat.SLDPRT" -> "boat"."""
+    t = title.strip().lower()
+    return t[:-len(".sldprt")] if t.endswith(".sldprt") else t

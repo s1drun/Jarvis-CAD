@@ -2,6 +2,7 @@
 so the selectors have real geometry to work on. No COM, no pywin32."""
 
 from jarvis.cad.geometry import CadError, EdgeInfo, FaceInfo, pick_face, select_edges
+from jarvis.cad.solidworks import NO_DOCUMENT, NoDocument
 
 
 def block(lo, hi, holes=(), shanks=()):
@@ -238,6 +239,7 @@ class FakePart:
 
     def set_dimension(self, name, value):
         self._do("set_dimension", name, round(value, 9))
+        self._dims = [(n, value if n == name else v, ang) for n, v, ang in self._dims]
 
     def set_material(self, name):
         self._do("set_material", name)
@@ -276,10 +278,22 @@ class FakeApp:
     def __init__(self, part=None, new=None):
         self.part, self.new, self.calls = part, new or FakePart(title="Part1"), []
         self.made = []  # every part new_part gave, in order
+        self.docs = {}  # open documents by title, for `document` (the simulation looks parts up by file name)
+        self.dirty = set()  # titles with unsaved changes
+
+    def document(self, title):
+        """The open document with this title (case-insensitive), or None."""
+        for name, part in self.docs.items():
+            if name.lower() == str(title).lower():
+                return part
+        return None
+
+    def unsaved_titles(self):
+        return sorted(self.dirty)
 
     def active_doc(self):
         if self.part is None:
-            raise CadError("Nothing is open in SolidWorks, sir.")
+            raise NoDocument(NO_DOCUMENT)
         return self.part
 
     def new_part(self):

@@ -7,6 +7,7 @@ from fake_cad import FakeApp, FakePart
 from jarvis.cad import solidworks
 from jarvis.cad.geometry import CadError
 from jarvis.tools.cad import MAX_HOLES, Cad
+from jarvis.tools.outcome import Changed
 
 BOX = ((-0.05, 0.0, -0.03), (0.05, 0.02, 0.03))  # 100 x 20 x 60 mm, Y up
 
@@ -43,8 +44,47 @@ def test_solidworks_not_running_and_no_part_open():
         raise CadError(solidworks.NOT_RUNNING)
     assert "isn't running" in Cad(connect=not_running).run("cad_status", {})
     c, _ = cad(None)
-    assert c.run("cad_status", {}) == "Nothing is open in SolidWorks, sir."
-    assert build(c, action="extrude", depth=5) == "Nothing is open in SolidWorks, sir."
+    assert c.run("cad_status", {}) == "SolidWorks is open with no document, sir. A build starts a new part itself."
+
+
+def test_not_running_is_told_apart_from_open_with_no_document():
+    def not_running():
+        raise CadError(solidworks.NOT_RUNNING)
+    c = Cad(connect=not_running)
+    assert c.run("cad_status", {}) == "SolidWorks isn't running, sir. Open it and I'll carry on."
+    assert build(c, action="extrude", depth=5) == "SolidWorks isn't running, sir. Open it and I'll carry on."
+
+
+def test_a_build_step_with_nothing_open_starts_a_new_part_itself():
+    c, app = cad(None)
+    out = build(c, action="sketch_rectangle", plane="top", width=40, height=20)
+    assert app.calls == ["new_part"]
+    assert out == "Started a new part, sir. Sketched a 40 by 20 mm rectangle on the top plane (Sketch1), sir."
+    assert isinstance(out, Changed)
+
+
+def test_a_batch_with_nothing_open_and_no_new_part_starts_one():
+    c, app = cad(None)
+    out = build(c, steps=[{"action": "sketch_rectangle", "plane": "top", "width": 40, "height": 20},
+                          {"action": "extrude", "depth": 8}])
+    assert app.calls == ["new_part"]
+    assert out == ("Started a new part, sir. Sketched a 40 by 20 mm rectangle on the top plane (Sketch1), sir. "
+                   "Extruded 8 mm, sir. All 2 steps are built, sir.")
+
+
+def test_undo_or_save_with_nothing_open_starts_nothing():
+    c, app = cad(None)
+    assert build(c, action="undo") == "SolidWorks is open with no document, sir."
+    assert build(c, action="material", name="ABS") == "SolidWorks is open with no document, sir."
+    assert app.calls == []
+
+
+def test_in_a_project_nothing_open_asks_for_the_named_part(tmp_path):
+    c, app = cad(None, save_dir=lambda: tmp_path)
+    build(c, action="new_project", name="Gearbox")
+    assert build(c, action="extrude", depth=5) == (
+        "SolidWorks is open with no document, sir. In a project, start the part with new_part and its name.")
+    assert "new_part" not in app.calls
 
 
 def test_an_unexpected_com_error_is_a_sentence():
@@ -265,6 +305,31 @@ def test_status_of_an_empty_part_and_an_assembly():
     c, _ = cad(FakePart(title="Asm1", kind="assembly"))
     info = json.loads(c.run("cad_status", {}))
     assert info["type"] == "assembly" and "size_mm" not in info
+
+
+def test_export_file_returns_the_path_written_and_never_overwrites(tmp_path):
+    p = FakePart(path=str(tmp_path / "Bracket.SLDPRT"), box=BOX)
+    c, _ = cad(p)
+    assert c.export_file(p, ".step") == str(tmp_path / "Bracket.step")
+    (tmp_path / "Bracket.step").write_text("x")
+    assert c.export_file(p, ".step") == str(tmp_path / "Bracket (2).step")
+    with pytest.raises(CadError, match="Save the file first"):
+        c.export_file(FakePart(path=""), ".step")
+
+
+def test_export_step_exports_the_open_document_next_to_its_file(tmp_path):
+    p = FakePart(title="Rover - Plate.SLDPRT", path=str(tmp_path / "Rover - Plate.SLDPRT"), box=BOX)
+
+    class App(FakeApp):
+        def document(self, title):
+            return p if title == "Rover - Plate.SLDPRT" else None
+
+    app = App(None)
+    c = Cad(connect=lambda: app, desktop_live=lambda: True)
+    assert c.export_step(tmp_path / "Rover - Plate.SLDPRT") == tmp_path / "Rover - Plate.step"
+    assert p.calls[-1] == ("export", str(tmp_path / "Rover - Plate.step"))
+    with pytest.raises(CadError, match="hasn't got Other.SLDPRT open"):
+        c.export_step(tmp_path / "Other.SLDPRT")
 
 
 def test_export_goes_next_to_the_file_and_never_overwrites(tmp_path):
@@ -961,7 +1026,7 @@ def test_cad_view_shows_claude_the_part():
 
 def test_cad_view_with_nothing_open_says_so():
     c, _ = cad(None)
-    assert c.run("cad_view", {}) == "Nothing is open in SolidWorks, sir."
+    assert c.run("cad_view", {}) == "SolidWorks is open with no document, sir."
 
 
 def test_a_sketch_with_no_plane_right_after_a_new_plane_goes_on_it():

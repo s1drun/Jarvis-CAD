@@ -46,6 +46,9 @@ phone_access = "owner"      # owner | tailnet
 #   (use -m with the model file, not -hf: -hf checks Hugging Face at every start and may download the model again)
 # llama_url = "http://127.0.0.1:8081"            # where llama-server answers (on this PC)
 # llama_mmproj = 'C:\llama\mmproj-BF16.gguf'    # Qwen4's vision projector: llama-server then answers screen questions itself
+# llama_lora = 'C:\path\to\Uncensored-LoRA.gguf'   # an add-on made for this model that stops it refusing: "go unrestricted" / "back to normal"
+# llama_lora_scale = 1.1                         # how strongly it is applied (above 0, up to 2)
+# unrestricted = false                           # true = the local model answers with the add-on
 # (with llama, local_model is only a label, e.g. "unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL")
 
 # Bus advice for "what's my next lesson?" and the morning briefing (Tartu city buses). Remove the leading # to use it.
@@ -62,3 +65,9 @@ phone_access = "owner"      # owner | tailnet
 # cad_press_fit_mm = 0.1       # added to a press-fit hole's diameter (bearings, pins that must hold)
 # cad_nozzle_mm = 0.4          # your nozzle: the smallest gear module is 2.5 x this
 # cad_default_module = 1.5     # gear tooth size unless you say another
+# cad_python = 'C:\Jarvis-CAD\.venv\Scripts\python.exe'   # a venv with CadQuery and PyVista: local mode
+#                                                                  # makes new parts as one CadQuery script run there
+# freecad_cmd = 'E:\FreeCAD\FreeCAD_26.3-Windows-x86_64\bin\freecadcmd.exe'   # FreeCAD's command-line program: runs strength, heat, vibration and buckling tests
+# sim_max_minutes = 30.0
+# sim_run_minutes = 15.0
+# sim_max_nodes = 400000       # the finest mesh a test may use, in nodes; a test also stays within the memory free when it starts

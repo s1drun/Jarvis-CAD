@@ -88,6 +88,26 @@ class Project:
         known = ", ".join(self._parts) or "none yet"
         raise CadError(f"The project {self.name} has no part called {part or 'that'}, sir. Its parts: {known}.")
 
+    def sim_material(self, part: str) -> str | None:
+        """The material key remembered for a part's simulations (None: none, or not a part of this project)."""
+        _, value = self._part_entry(part)
+        return (value or {}).get("sim_material")
+
+    def set_sim_material(self, part: str, key: str) -> None:
+        """Remember a part's simulation material in its project.json entry, and save. Nothing when it isn't a part."""
+        name, value = self._part_entry(part)
+        if name is None:
+            return
+        value["sim_material"] = str(key)
+        self.save()
+
+    def _part_entry(self, part) -> tuple[str | None, dict | None]:
+        want = str(part or "").strip().lower()
+        for name, value in self._parts.items():
+            if name.lower() == want:
+                return name, value
+        return None, None
+
     def set_assembly(self, steps: list[dict]) -> None:
         self._assembly = list(steps)
 

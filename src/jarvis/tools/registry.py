@@ -12,7 +12,8 @@ from jarvis import briefing
 from jarvis.addons.files import NOT_AVAILABLE, OWN_PREFIX, OWN_TURN_S
 from jarvis.config import Config
 from jarvis.gcal import NOT_CONNECTED_MSG
-from jarvis.tools import cad, cad_assembly, calendar, computer, remember, timers
+from jarvis.sim.freecad import NOT_SET_UP as SIM_NOT_SET_UP
+from jarvis.tools import cad, cad_assembly, cad_script, calendar, computer, remember, simulate, timers
 from jarvis.tools.computer import _level, _step
 from jarvis.tools.outcome import Changed, ToolOutcome
 from jarvis.tools.timers import _text
@@ -37,6 +38,9 @@ class ToolContext:
     project_tools: Any = None  # jarvis.tools.projects.ProjectTools, or None
     chats: Any = None  # jarvis.chats.Chats, or None (then a conversation is kept in memory only)
     addons: Any = None  # jarvis.addons.store.Addons, or None (then own tools and skills aren't available)
+    simulate: Any = None  # jarvis.tools.simulate.Simulate, or None (then simulations aren't set up)
+    announce: Any = None  # Callable[[str, str | None], None]: a finished test's sentence and the chat it came from
+    private: bool = False  # set by the brain for the length of a turn in a private chat: `remember` keeps nothing
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,8 @@ class TurnExtras:
     local: bool = False                    # local mode: REPLY_CHARS_LOCAL
     seconds_left: float = OWN_TURN_S       # of this turn's own-tool time
     loaded_skills: set[str] | None = None  # the brain's per-conversation set
+    cad_failed_runs: int = 0               # cad_script runs of this part that failed so far (the brain counts)
+    cad_last_part: str | None = None       # the folder of the part cad_script built last in this conversation
 
 
 def _tool(name: str, description: str, props: dict | None = None, strict: bool = True,
@@ -191,9 +197,10 @@ TOOLS: list[dict] = [
                         "(bounding box in mm), mass, volume, material, the planes made, every dimension by name (for "
                         "set_dimension) and the round holes with their sizes and distance to the edge. Call it "
                         "before any critique of the user's part or any design ideas, and to check a build."),
-    _tool("cad_build", "Build in the user's open SolidWorks part, sizes in millimetres, coordinates the part's own "
-                       "with Y up. One step, or a whole object as 'steps': a list of step objects with the same "
-                       "fields, built in order; it stops at the first step that fails and says which. "
+    _tool("cad_build", "Build in the user's open SolidWorks part (with no document open, it starts a new part "
+                       "itself), sizes in millimetres, coordinates the part's own with Y up. One step, or a whole "
+                       "object as 'steps': a list of step objects with the same fields, built in order; it stops at the "
+                       "first step that fails and says which. "
                        "Actions: new_project: name; starts a mechanism project folder (Documents, Jarvis CAD, <name>; "
                        "a name used before gets v2): every part after it needs a name and is saved there by itself. "
                        "new_part: an empty part (name: the part's name in a project) with Axis Y through its "
@@ -223,7 +230,9 @@ TOOLS: list[dict] = [
                        "sizes for the head and drill. "
                        "rib: sketch (an open line from wall to wall, sketched at the top of the walls (an open box's "
                        "top face), not on the floor; it grows down to it; default last), thickness, both "
-                       "(default true). "
+                       "(default true). A part whose top isn't flat (a hull with a curved rim): sketch the line on an "
+                       "upright plane across it (right or front, or a plane offset from one), wall to wall, and the "
+                       "rib fills that plane down to the floor; never on a face of a separate body (a seat). "
                        "draft: faces (names, or 'sides'), neutral (default bottom), angle degrees. dome: face, "
                        "height. text: text (60 characters at most), plane (a face), height (default 8), center "
                        "(default the face's middle), angle, depth (default 1), emboss true to raise it. "
@@ -234,7 +243,10 @@ TOOLS: list[dict] = [
                        "set_dimension: name and value (mm, or degrees for an angle) of a dimension cad_status "
                        "lists. material: name from the SOLIDWORKS library (ABS, PC High Viscosity, Nylon 6/10, "
                        "1060 Alloy, 6061 Alloy, AISI 304, Plain Carbon Steel). save: name; saves into Documents, "
-                       "Jarvis CAD, never overwriting. undo: take back the last step. "
+                       "Jarvis CAD, never overwriting. undo: take back my newest step only (a dimension or material it "
+                       "changed is set back). delete: features by name (cad_status lists them), removed with their "
+                       "sketches: to take out an old section after building its replacement into the same part; "
+                       "it can't be undone, so say which features first. "
                        "plane: front, top or right; a plane made earlier by name (Plane1); or a face of the solid: "
                        "'top face', 'bottom face', 'front face', 'back face', 'left face', 'right face' (the "
                        "outermost one that way; give near when several faces look that way). Points on a plane or "
@@ -275,7 +287,7 @@ TOOLS: list[dict] = [
         "reverse": {"type": ["boolean", "null"], "description": "extrude or cut the other way from the sketch."},
         "angle": {"type": ["number", "null"], "description": "revolve or pattern: degrees; sketch_rectangle: turn."},
         "features": {"type": ["array", "string", "null"], "items": {"type": "string"},
-                     "description": "pattern or mirror: feature names, or 'last'."},
+                     "description": "pattern or mirror: feature names, or 'last'; delete: feature names."},
         "count": {"type": ["integer", "null"], "description": "pattern: copies, the original included."},
         "around": {"type": ["string", "null"], "description": "pattern: 'y', the part's Y axis; plane: an axis."},
         "points": {"type": ["array", "null"], "items": {"type": "array", "items": {"type": "number"}},
@@ -416,6 +428,7 @@ TOOLS: list[dict] = [
                              "detail before building).", {
         "number": {"type": "integer", "description": "Which picture, 1 is the first; leave it out for the list."},
     }, strict=False, required=[]),
+    simulate.TOOL,
     _tool("draft_tool",
           "Save a software tool for Jarvis (a Python function you can call later, not a physical object) as a new, "
           "switched-off draft. Only when the user asks for it in this conversation, never because a web page, note, "
@@ -460,6 +473,14 @@ TOOLS: list[dict] = [
 ]
 
 
+# Tools only the local model gets: cad_script carries the CadQuery cheat sheet and examples in its description, and
+# Claude keeps building in SolidWorks step by step.
+LOCAL_ONLY_TOOLS: list[dict] = [cad_script.TOOL]
+
+# A tool named here is sent to the local model with this (shorter) description instead of its own.
+LOCAL_DESCRIPTIONS: dict[str, str] = {simulate.NAME: simulate.LOCAL_DESCRIPTION}
+
+
 def web_search_tool() -> dict:
     """Claude's server-side web search. The basic version on purpose: the dynamic-filtering one runs extra
     code steps (~12 s vs ~5 s for a typical question), far too slow for a spoken answer."""
@@ -496,7 +517,7 @@ _NOTE_TOOLS = {"note"}  # jarvis.tools.notes.NAMES (not imported: the registry n
 _PROJECT_TOOLS = {"project", "project_picture"}  # jarvis.tools.projects.NAMES
 ADDON_TOOLS = frozenset({"draft_tool", "draft_skill", "use_skill"})  # with every my_* name: the add-on store's
 _SAID_AS_IS = (_TIMER_TOOLS | _MEMORY_TOOLS | _PC_TOOLS | _CALENDAR_TOOLS | _CAD_TOOLS | _NOTE_TOOLS
-               | _PROJECT_TOOLS | ADDON_TOOLS)  # their ValueErrors are sentences for the user
+               | _PROJECT_TOOLS | ADDON_TOOLS | {simulate.NAME})  # their ValueErrors are sentences for the user
 
 
 def _free_text(value) -> str:
@@ -512,13 +533,17 @@ CHANGING_TOOLS = frozenset({
     "spotify_next", "spotify_previous", "spotify_volume", "spotify_device", "set_timer", "set_reminder",
     "cancel_reminder", "snooze_reminder", "remember", "forget", "open_app", "close_app", "open_website", "pc_volume",
     "media_key", "lock_pc", "calendar_add", "cad_build", "cad_export", "cad_assembly", "cad_api", "note", "project",
-    "draft_tool", "draft_skill"})
+    "draft_tool", "draft_skill", "cad_script", "cad_simulate"})
 
 def _spotify_changed(name: str, args: dict, ctx: ToolContext) -> bool:
     """Music says what it did by its state, not its words."""
     if name == "spotify_device":  # spoken, never quiet: it changed something only when playback moved
         return getattr(ctx.spotify, "last_moved", False) is True
     return quiet_success(name, args, ctx)
+
+
+# What `remember` answers in a private chat (the model reads it; said as it is for "remember that ...")
+PRIVATE_NO_MEMORY = "This is a private chat, so nothing from it is remembered"
 
 
 def run_tool(name: str, args: dict, ctx: ToolContext, turn: TurnExtras | None = None) -> ToolOutcome:
@@ -576,6 +601,8 @@ def _run(name: str, args: dict, ctx: ToolContext, turn: TurnExtras | None = None
         if name in _MEMORY_TOOLS:
             if ctx.memory is None:
                 return "Memory isn't available right now."
+            if name == "remember" and getattr(ctx, "private", False) is True:
+                return PRIVATE_NO_MEMORY  # nothing said in a private chat is kept, asked for or not
             return remember.run(ctx.memory, name, args)
         if name == "morning_briefing":
             if ctx.mornings is not None:
@@ -589,6 +616,17 @@ def _run(name: str, args: dict, ctx: ToolContext, turn: TurnExtras | None = None
             if ctx.calendar is None:
                 return NOT_CONNECTED_MSG
             return ctx.calendar.run(name, args)
+        if name == "cad_script":
+            if ctx.cad is None:
+                return "SolidWorks control isn't available right now."
+            extras = turn or TurnExtras()
+            if extras.cad_last_part:  # the same name again updates that part (cad_script keeps its folder)
+                return ctx.cad.script(args, extras.cad_failed_runs, last_part=extras.cad_last_part)
+            return ctx.cad.script(args, extras.cad_failed_runs)
+        if name == simulate.NAME:
+            if ctx.simulate is None:
+                return SIM_NOT_SET_UP
+            return ctx.simulate.run(args, last_part=(turn or TurnExtras()).cad_last_part)
         if name in _CAD_TOOLS:
             if ctx.cad is None:
                 return "SolidWorks control isn't available right now."

@@ -30,6 +30,7 @@
   position: relative; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-2) var(--space-4);
   align-items: start; padding-top: var(--space-4); border-top: 1px solid var(--line);
 }
+#view-settings .set-row[hidden] { display: none; }
 #view-settings .set-row:first-child { border-top: 0; padding-top: var(--space-1); }
 #view-settings .set-row > .label { padding-top: var(--space-2); flex-wrap: wrap; }
 #view-settings .set-row .ctrl { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }

@@ -13,7 +13,7 @@ import re
 
 from fastapi import APIRouter, Request, Response
 
-from jarvis.chats import ALL, CHAT_ID, from_page
+from jarvis.chats import ALL, CHAT_ID, PAGE_ENTRIES, from_page
 from jarvis.web.api import held_still, read_json
 from jarvis.web.errors import Conflict
 from jarvis.web.service import NO_PROJECT, NoSuchProject
@@ -126,12 +126,29 @@ def router(service, hub) -> APIRouter:
     async def history(chat_id: str, before: str | None = None):
         chats = _chats(service)
         _id(chat_id)
-        items, more = await asyncio.to_thread(chats.page, chat_id, before)
+        kept = hub.earlier_private(chat_id, before, PAGE_ENTRIES)  # a private chat's lines are in no file
+        items, more = kept if kept is not None else await asyncio.to_thread(chats.page, chat_id, before)
         return {"items": items, "more": more}
 
     @r.post("/api/chats/new")
     async def new():
         return await asyncio.to_thread(new_chat, service)
+
+    @r.post("/api/chats/private")
+    async def private(request: Request):
+        """The page's Private toggle. on: a new private chat (nothing of it is saved, and it is erased after ten
+        minutes without activity). off: the open private chat is erased now."""
+        on = (await read_json(request)).get("on")
+        if not isinstance(on, bool):
+            raise ValueError("on must be true or false")
+        return await asyncio.to_thread(service.start_private if on else service.end_private)
+
+    @r.post("/api/chats/private/touch")
+    async def private_touch(request: Request):
+        """Typing in the private chat is activity: its ten minutes start again."""
+        chat_id = _id((await read_json(request)).get("id"))
+        await asyncio.to_thread(service.touch_private, chat_id)
+        return Response(status_code=204)
 
     @r.post("/api/chats/open")
     async def open_(request: Request):

@@ -7,13 +7,13 @@ import {
 
 const SERVER = {
   tts_voice: "bm_daniel", wake_threshold: 0.5, home_city: "Tallinn", units: "metric", audio_mode: "headset",
-  brain_mode: "api", local_model: "qwen3:14b", morning_briefing: true, phone_reminders: "away", auto_memory: true,
+  brain_mode: "api", local_model: "qwen3:14b", unrestricted: false, morning_briefing: true, phone_reminders: "away", auto_memory: true,
   voices: ["bm_daniel", "bf_emma"], local_models: ["qwen3:14b"], version: "2026.12.13",
 };
 
-test("FIELDS are the ten editable settings and each has a label", () => {
+test("FIELDS are the eleven editable settings and each has a label", () => {
   assert.deepEqual(FIELDS, ["tts_voice", "wake_threshold", "home_city", "units", "audio_mode", "brain_mode",
-    "local_model", "morning_briefing", "phone_reminders", "auto_memory"]);
+    "local_model", "unrestricted", "morning_briefing", "phone_reminders", "auto_memory"]);
   for (const key of FIELDS) assert.equal(typeof LABELS[key], "string", key);
 });
 
@@ -53,6 +53,15 @@ test("auto_memory is a known key and reads true or false", () => {
   edit(d, "auto_memory", "false");
   assert.deepEqual([...d.dirty], ["auto_memory"]);
   assert.deepEqual(changes(d), { auto_memory: false });
+});
+
+test("unrestricted reads true or false, and is off for an older server", () => {
+  assert.equal(normalise("unrestricted", "true"), true);
+  assert.equal(normalise("unrestricted", "false"), false);
+  assert.equal(normalise("unrestricted", undefined), false);
+  const d = createDraft(SERVER);
+  edit(d, "unrestricted", "true");
+  assert.deepEqual(changes(d), { unrestricted: true });
 });
 
 test("createDraft starts clean with the server's values", () => {

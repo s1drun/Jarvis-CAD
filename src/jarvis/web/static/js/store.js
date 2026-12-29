@@ -1,4 +1,5 @@
 // The page's state, the pure reducer and the event bus. `applyEvent` changes only the state it is given.
+import { privateFrom } from "./private-rules.js";
 
 export function initialState() {
   return {
@@ -6,7 +7,9 @@ export function initialState() {
     startup: { loading: null, error: null },
     state: "offline",
     controls: { muted: false, paused: false, known: false },
-    chat: { project: null, id: null, title: "", more: false, items: new Map(), order: [] },
+    chat: { project: null, id: null, title: "", more: false, private: false, items: new Map(), order: [] },
+    // the private chat, when the open chat is one: how long is left before it is erased (see private-rules.js)
+    private: { on: false, chat: null, left: null, at: 0, idle: null },
     chats: { open: null, items: [], known: false },
     reminders: { items: [], offset: 0 },
     memories: [],
@@ -75,6 +78,13 @@ export function applyEvent(state, event, nowMs) {
       state.state = "offline";
       state.controls.known = false;
       topics.push(["state", state.state], ["level", 0], ["controls", state.controls]);
+      if (state.chat.private) {
+        // Jarvis can't be reached: it may have closed, and a private chat ends with it. The page cannot tell, so
+        // it stops showing the chat now; if Jarvis is only out of reach, the next `history` brings it back.
+        state.chat = { ...state.chat, more: false, items: new Map(), order: [] };
+        state.private = { ...state.private, left: null, offline: true };
+        topics.push(["history", { project: state.chat.project }], ["private", state.private]);
+      }
       break;
     case "controls":
       state.controls = { muted: event.muted === true, paused: event.paused === true, known: true };
@@ -90,9 +100,14 @@ export function applyEvent(state, event, nowMs) {
       }
       state.chat = {
         project: event.project || null, id: typeof event.chat === "string" ? event.chat : null,
-        title: typeof event.title === "string" ? event.title : "", more: event.more === true, items, order,
+        title: typeof event.title === "string" ? event.title : "", more: event.more === true,
+        private: event.private === true, items, order,
       };
       topics.push(["history", { project: state.chat.project }]);
+      if (state.chat.private || state.private.on) { // a private chat opened, or the one that was open is gone
+        state.private = privateFrom(state.chat.private, state.chat.id, event.private_left, nowMs, state.private.idle);
+        topics.push(["private", state.private]);
+      }
       if (state.context && state.context.chat !== state.chat.id) { // another chat: its figures come next
         state.context = null;
         topics.push(["context", null]);
@@ -113,6 +128,14 @@ export function applyEvent(state, event, nowMs) {
       state.chat.order = [...fresh.map((i) => i.id), ...state.chat.order];
       state.chat.more = event.more === true;
       topics.push(["earlier", { added: fresh.length }]);
+      break;
+    }
+    case "private": {
+      // The private chat's time started again (a question, an answer, typing), or it ended ("ended": why).
+      const on_ = event.on === true && event.chat === state.chat.id && state.chat.private;
+      state.private = privateFrom(on_, event.chat, event.left, nowMs, event.idle);
+      if (!on_ && typeof event.ended === "string") state.private.ended = event.ended;
+      topics.push(["private", state.private]);
       break;
     }
     case "chats":

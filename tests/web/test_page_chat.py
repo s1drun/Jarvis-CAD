@@ -161,9 +161,46 @@ def test_the_composer_is_a_multi_line_box():
         assert needle in code, needle
 
 
+def test_the_private_chat_has_a_toggle_a_strip_and_says_what_it_cannot_hide():
+    code, rules, sheet = chat(), read("js/private-rules.js"), css()
+    assert 'post("/api/chats/private", { on: on_ })' in code
+    assert 'class: "btn sm private-btn", "aria-pressed": "false"' in code  # the header's toggle
+    assert '"End the private chat" : "Start a private chat"' in code  # the same toggle in the more-menu
+    assert 'class: "btn sm ghost start-private"' in code  # and on the empty chat's screen
+    assert 'class: "private-bar", hidden: true' in code and '"End now"' in code
+    assert "no history, no memory, nothing in the log" in code
+    assert "is still made and kept" in code
+    assert "rows.size === 0 || isPrivate()" in code  # nothing to delete: ending it erases it
+    assert 'detail.ended === "expired"' in code and "The private chat was erased" in code
+    assert "sent to Anthropic to be answered" in rules and "Only local mode keeps the chat on this PC" in rules
+    assert "#view-chat .private-bar[hidden] { display: none; }" in sheet
+    # the phone's header row is shared with the timers: no toggle there, the menu and the empty screen have it
+    phone = sheet[sheet.index("the phone's header row is shared with the timers"):]
+    assert "#view-chat .private-btn { display: none; }" in phone[:400]
+
+
+def test_typing_in_a_private_chat_counts_as_activity_and_a_gone_chat_is_said():
+    code = composer()
+    assert 'post("/api/chats/private/touch", { id: state.chat.id })' in code
+    assert "shouldTouch(state.chat, lastTouch, now)" in code
+    assert "err.status === 409" in code and "touchPrivate();" in code
+
+
+def test_nothing_of_a_private_chat_stays_in_the_page_when_it_ends():
+    code = composer()
+    drop = body_of(code, "function dropPrivateDraft(p)")
+    assert 'box.value = "";' in drop and "setPicture(null);" in drop  # a draft written for it is not left to be sent
+    assert 'on("private", (_, p) => dropPrivateDraft(p));' in code
+    assert 'if (live) live.textContent = "";' in body_of(chat(), "function showHistory()")  # nor the last reply
+    assert "Hidden while Jarvis can't be reached" in chat()  # Jarvis closed or out of reach: the page hides it
+
+
 def test_sending_clears_at_once_and_puts_back_on_failure():
     code = composer()
-    assert 'post("/api/ask", pic ? { text, picture: pic } : { text })' in code
+    assert "const body = askBody(text, pic, state.chat);" in code  # the body: private.test.mjs
+    assert 'post("/api/ask", body)' in code
+    # a question for a private chat that has ended is not put back into the box (keepsDraft: private.test.mjs)
+    assert "if (!keepsDraft(body.private, state.chat, err && err.status)) {" in code
     assert "holdsInput(" in code
     assert "Jarvis is offline. Your text will wait here." in code
     assert "The microphone is muted. Typed questions still work." in code

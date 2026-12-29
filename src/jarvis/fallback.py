@@ -123,6 +123,39 @@ def brain_switch(text: str) -> str | None:
     return None
 
 
+_FREE = r"(?:local )?(?:un ?restricted|uncensored)"
+_KIND = r"(?: (?:local|ai|mode|model|brain))*"
+_KIND_SAID = r"(?: (?:local|ai|mode|model|brain))+"
+# "go", "switch it to the", "put the local model in", "go back to": only the model may be named, nothing else
+_ITSELF = r"(?: (?:it|yourself|(?:the |your )?(?:local )?(?:ai|mode|model|brain)))?"
+_CHANGE = rf"{_COMMAND}(?:go|get|switch|change|move|put|set|turn){_ITSELF}(?: back)?(?: (?:to|into|in))?(?: (?:the|an))?"
+_USE = r"(?:use|turn on|enable|activate|start)"
+_QUIT = r"(?:turn off|disable|exit|leave|stop|get out of)"
+_FREE_ON = re.compile(
+    rf"(?:{_LEADS}{_FREE}(?:{_KIND_SAID}(?: on)?| on)|{_CHANGE} {_FREE}{_KIND}"
+    rf"|{_LEADS}(?:i want|give me) (?:the )?{_FREE}{_KIND_SAID}"
+    rf"|{_COMMAND_USE}{_USE} (?:the )?{_FREE}{_KIND}|{_COMMAND_USE}turn (?:the )?{_FREE}{_KIND} on){_TAIL}")
+_FREE_OFF = re.compile(
+    rf"(?:{_LEADS}(?:restricted{_KIND_SAID}|back to restricted{_KIND}|{_FREE}{_KIND} off)|{_CHANGE} restricted{_KIND}"
+    rf"|{_COMMAND_USE}{_QUIT} (?:the )?{_FREE}{_KIND}|{_COMMAND_USE}turn (?:the )?{_FREE}{_KIND} off){_TAIL}")
+_NORMAL = re.compile(
+    rf"(?:{_LEADS}(?:back to (?:the )?normal{_KIND}|normal{_KIND_SAID})|{_COMMAND_USE}use the normal{_KIND_SAID}"
+    rf"|{_COMMAND}(?:go|get|switch|change)(?: back)?(?: to)?(?: the)? normal{_KIND}){_TAIL}")
+
+
+def restriction_switch(text: str, on: bool) -> bool | None:
+    """'Go unrestricted' -> True, 'go restricted' -> False: only as a command, like brain_switch. `on`: the local
+    model is answering unrestricted now; only then do 'back to normal' and 'normal mode' mean this."""
+    t = _normalize(text)
+    if _NOT.search(t):
+        return None
+    if _FREE_ON.fullmatch(t):
+        return True
+    if _FREE_OFF.fullmatch(t) or (on and _NORMAL.fullmatch(t)):
+        return False
+    return None
+
+
 # --- timers ----------------------------------------------------------------------------------
 _ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 _TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",

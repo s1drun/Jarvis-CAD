@@ -42,6 +42,8 @@ Demo routes (GET, demo server only):
   /demo/remembered?text=<fact>   Jarvis "remembers" a fact from the open chat: it is saved to memory and the chat gets
                               a "Remembered: ..." line with an Undo (the real service.remembered)
   /demo/chats?n=N             seeds N more saved general chats over the last months, then archives the old ones
+  /demo/private-age?seconds=N moves the open private chat's last activity N seconds back (600: it is erased within a
+                              second, as after ten minutes without a message)
 Chats: the seeded general log and project logs are upgraded (Earlier chat, one sub-chat per project), 60 more general
 chats and one 300-exchange chat ("Long planning chat") are seeded, so "Older chats..." has months and the chat has a
 "Load earlier".
@@ -209,9 +211,9 @@ class DemoAssistant:
             except Exception as e:  # noqa: BLE001 - a bad listener never stops the demo
                 print(f"controls listener failed: {e}", flush=True)
 
-    def stop_answer(self) -> bool:
+    def stop_answer(self, private=None) -> bool:
         """True when something was thinking or speaking: it ends, and the state goes idle."""
-        if self.state not in ("thinking", "speaking"):
+        if private is not None or self.state not in ("thinking", "speaking"):  # the demo's voice is in no private chat
             return False
         self.stop_event.set()
         self.state = "idle"
@@ -338,21 +340,23 @@ class DemoService(JarvisService):
         self._canned_lock = threading.Lock()
         self._canned: list[dict] = []  # the answers being written: {"stop": Event, "said": str, "id": str|None}
 
-    def ask(self, text, picture=None):
+    def ask(self, text, picture=None, private=None):
         text = (text or "").strip()
         if not text and picture is None:
             return
         if "fail" in text.lower():
             raise ValueError("Jarvis couldn't take that question just now (demo failure).")
-        self._start(text, "typed", picture is not None)
+        if private is not None:
+            self.touch_private(private)  # as the real service: refused once that private chat has ended
+        self._start(text, "typed", picture is not None, private)
 
     def heard(self, text: str) -> None:
         """A question said to the microphone: the same canned answer, with the user item marked `voice`."""
         self._start(text, "voice", False)
 
-    def _start(self, text: str, source: str, picture: bool) -> None:
+    def _start(self, text: str, source: str, picture: bool, private: str | None = None) -> None:
         run = {"stop": threading.Event(), "said": "", "id": None, "done": False, "source": source,
-               "picture": picture}
+               "picture": picture, "private": private}
         with self._canned_lock:
             self._canned.append(run)
         threading.Thread(target=self._answer, args=(text, run), daemon=True).start()
@@ -363,15 +367,22 @@ class DemoService(JarvisService):
 
     def _answer_held(self, text: str, run: dict) -> None:
         stop: threading.Event = run["stop"]
+        bound = {} if run["private"] is None else {"private": run["private"]}
+        shown_in = {} if run["private"] is None else {"chat": run["private"]}
         try:
-            if self.chats is not None and self.chats.before_user(text):
-                return  # "new chat", as the real service
+            try:
+                if self.chats is not None and self.chats.before_user(text, **bound):
+                    return  # "new chat", as the real service
+            except LookupError:
+                return  # written for a private chat that has ended: dropped, as the real service
             if self.chats is not None:
                 run["chat"] = self.chats.current().id
             if run["picture"]:  # as the real service: the mark is kept, never the picture
-                self.hub.user(text or DEFAULT_QUESTION, run["source"], picture=True)
+                shown_as = self.hub.user(text or DEFAULT_QUESTION, run["source"], picture=True, **shown_in)
             else:
-                self.hub.user(text, run["source"])
+                shown_as = self.hub.user(text, run["source"], **shown_in)
+            if run["private"] is not None and shown_as is None:
+                return  # its private chat ended a moment ago: not shown, not answered
             self.assistant.set_state("thinking")
             if stop.wait(SLOW_S if "slow" in text.lower() else 1.0):
                 return
@@ -383,13 +394,13 @@ class DemoService(JarvisService):
                 if stop.is_set():
                     return
                 run["said"] = reply.split(",")[0] + ","
-                run["id"] = self.hub.reply(run["said"], [], done=False)
+                run["id"] = self.hub.reply(run["said"], [], done=False, **shown_in)  # a private reply names its chat
             if stop.wait(0.3):
                 return
             with self._canned_lock:
                 if stop.is_set():
                     return
-                self.hub.reply(reply, links, done=True, reply_id=run["id"])
+                self.hub.reply(reply, links, done=True, reply_id=run["id"], **shown_in)
                 run["done"] = True
                 if self.chats is not None and text:  # the real brain keeps the exchange in the chat it was asked in
                     self.chats.add_exchange(self.chats.landed(run["chat"]), text, reply)
@@ -411,19 +422,19 @@ class DemoService(JarvisService):
             self.assistant.set_paused(paused)
         return self.controls()
 
-    def stop(self) -> bool:
+    def stop(self, private=None) -> bool:
         """Stop: the answer being written ends (what was said stays, marked finished), the speech ends."""
         stopped = False
         with self._canned_lock:
             for run in self._canned:
-                if run["stop"].is_set() or run["done"]:
+                if run["stop"].is_set() or run["done"] or (private is not None and run["private"] != private):
                     continue
                 run["stop"].set()
                 stopped = True
                 if run["said"]:
                     self.hub.reply(run["said"], [], done=True, reply_id=run["id"])
                     run["done"] = True
-        if self.assistant.stop_answer():
+        if self.assistant.stop_answer(*(() if private is None else (private,))):
             stopped = True
         if stopped:
             self.assistant.state = "idle"
@@ -1012,6 +1023,7 @@ def build(args: argparse.Namespace):
                           memory=memory, projects=store, project_tools=tools, poll_s=2.0,
                           desktop=lambda: desktop, recycle=make_recycle(data), notes=notes, chats=chats)
     service.start_polling()
+    service.start_private_watch()  # as the real start: a private chat is erased after its ten minutes
     allowed = AllowedHosts(args.port, lookup=lambda: None)
     main_app = create_app(service, hub, allowed, pc_token=pc_token)
     offline = Offline(main_app)
@@ -1068,6 +1080,23 @@ def build(args: argparse.Namespace):
             return text("this checkout has no chats", 404)
         await asyncio.to_thread(chats.before_user, "new chat")
         return text("a new chat is open")
+
+    @demo.get("/demo/private-age")
+    async def private_age(seconds: str = "600"):
+        if chats is None:
+            return text("this checkout has no chats", 404)
+        try:
+            n = float(seconds)
+        except ValueError:
+            return text("seconds must be a number", 400)
+        if not 0 <= n <= 86400:
+            return text("seconds must be between 0 and 86400", 400)
+        with chats._lock:  # the demo reaches into the store: the real one only ever moves this forward
+            if chats._private is None:
+                return text("no private chat is open", 409)
+            chats._private.active -= n
+        chats._told_private()  # the page's count-down follows
+        return text(f"the private chat's last activity is {n:g} seconds further back")
 
     @demo.get("/demo/quiet")
     async def quiet_chat(hours: str = "4"):

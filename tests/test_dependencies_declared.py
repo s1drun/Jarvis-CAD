@@ -29,11 +29,22 @@ DISTRIBUTION = {
     "silero_vad": "silero-vad",
 }
 
+FREECAD_ONLY = "only in jarvis/sim/fc_job.py, which runs in FreeCAD's own Python (freecad_cmd)"
+
 # Imported on purpose without being declared: the code guards each one as optional, with a fallback.
 OPTIONAL_IMPORTS = {
     "torch": "silero-vad installs it; the code only borrows it and falls back when it is missing",
     "clr": "pythonnet, only tried in window.py; the window falls back without it",
     "Microsoft": ".NET assembly reached through clr in window.py (not a Python package)",
+    "cadquery": "only in jarvis/cad/script_child.py, which runs in the separate CadQuery venv (cad_python)",
+    "OCP": "CadQuery's OpenCascade bindings, in the same child in the CadQuery venv",
+    "pyvista": "draws the part's picture in the same child in the CadQuery venv",
+    "FreeCAD": FREECAD_ONLY,
+    "Part": FREECAD_ONLY,
+    "ObjectsFem": FREECAD_ONLY,
+    "femtools": FREECAD_ONLY + ": the CalculiX run (ccxtools)",
+    "feminout": FREECAD_ONLY + ": reading CalculiX's .frd results",
+    "matplotlib": FREECAD_ONLY + ": its own matplotlib draws the result picture",
 }
 
 

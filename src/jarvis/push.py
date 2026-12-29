@@ -224,6 +224,22 @@ class PhoneNotifier:
             self._sent.update(i.id for i in fresh)
         self._send(fresh, checked=True)
 
+    def notify(self, text: str) -> None:
+        """A plain message (a finished simulation): to the phone under the same rule as reminders."""
+        if not self._wanted():
+            return
+
+        def run() -> None:
+            try:
+                self.push.send("Jarvis", text)
+            except Exception:  # noqa: BLE001
+                log.exception("phone notification failed")
+
+        if self.background:
+            threading.Thread(target=run, name="push", daemon=True).start()
+        else:
+            run()
+
     def _wanted(self) -> bool:
         try:
             mode = self.mode()

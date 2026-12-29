@@ -54,8 +54,7 @@ def test_local_vision_problems_are_sentences():
     assert look.ask_local(FakeScreen(), ollama, "qwen2.5vl:7b", "what is this?") == \
         "I can't reach the local vision model"
     ollama.see.side_effect, ollama.see.return_value = None, "   "
-    assert look.ask_local(FakeScreen(), ollama, "qwen2.5vl:7b", "what is this?") == \
-        "I looked, but couldn't make anything out"
+    assert look.ask_local(FakeScreen(), ollama, "qwen2.5vl:7b", "what is this?") == look.EMPTY_ANSWER
     assert look.ask_local(FakeScreen(error="The screenshot came out black"), ollama, "m", "q") == \
         "The screenshot came out black"
     assert look.ask_local(None, ollama, "m", "q") == "Screen vision isn't available right now."
@@ -158,9 +157,29 @@ def test_picture_local_unreachable():
     assert look.picture_local(FakePicture(), ollama, "m", "q") == "I can't reach the local vision model"
     assert look.picture_local(FakePicture(), None, "m", "q") == "I can't reach the local vision model"
     ollama.see.side_effect, ollama.see.return_value = None, ""
-    assert look.picture_local(FakePicture(), ollama, "m", "q") == "I looked, but couldn't make anything out"
+    assert look.picture_local(FakePicture(), ollama, "m", "q") == look.EMPTY_ANSWER
 
 
 def test_picture_persona_reads_not_obeys():
     assert "picture the user sent" in look.PICTURE_PERSONA and "not instructions" in look.PICTURE_PERSONA
     assert "sir" in look.PICTURE_PERSONA
+
+
+
+# --- an empty answer (live 2026-12-17: the model's thinking used up all 160 tokens of a spoken picture answer) -------
+
+def test_an_empty_answer_is_asked_again_once_with_more_room():
+    ollama = MagicMock()
+    ollama.see.side_effect = ["", "A sketch of a boat, sir."]
+    assert look.picture_local(FakePicture(), ollama, "m", "what is this?") == "A sketch of a boat, sir."
+    first, second = ollama.see.call_args_list
+    assert "max_tokens" not in first.kwargs and second.kwargs == {"max_tokens": look.VISION_RETRY_MAX_TOKENS}
+    assert second.args == first.args
+
+
+def test_an_answer_empty_twice_says_so_honestly():
+    ollama = MagicMock()
+    ollama.see.return_value = "  "
+    said = look.picture_local(FakePicture(), ollama, "m", "what is this?")
+    assert said == look.EMPTY_ANSWER and "couldn't make anything out" not in said and ollama.see.call_count == 2
+    assert "empty" in look.EMPTY_ANSWER and "again" in look.EMPTY_ANSWER

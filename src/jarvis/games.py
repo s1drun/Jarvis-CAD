@@ -236,9 +236,10 @@ class GameMode:
 
     def __init__(self, running: Callable[[], list[str]], get_mode: Callable[[], str],
                  switch: Callable[[str], object], enabled: Callable[[], bool] = lambda: True,
-                 clock=time.monotonic, quiet_s: float = QUIET_S):
+                 clock=time.monotonic, quiet_s: float = QUIET_S, hold: Callable[[], bool] = lambda: False):
         self.running, self.get_mode, self.switch, self.enabled = running, get_mode, switch, enabled
         self._clock, self._quiet_s = clock, quiet_s
+        self.hold = hold  # True while a private chat is open: what was said on this PC is not sent to Claude
         self._lock = threading.Lock()
         self._ours = False  # we moved him to Claude and owe him a trip back
         self._ignore = False  # the owner chose during this game: hands off until it is over
@@ -279,6 +280,8 @@ class GameMode:
             self._gone_since, self._last = None, names[0]
             if self._ours or self._ignore or not self.enabled() or self.get_mode() != "local":
                 return
+            if self.hold():
+                return  # asked again at every check: the move comes once the private chat is over
             self.switch("api")
             self._ours = True
             log.info("game mode: %s started, switched to Claude", self._last)

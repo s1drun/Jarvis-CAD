@@ -23,6 +23,7 @@ import math
 import os
 import tempfile
 import threading
+import time
 from typing import Any
 
 from jarvis.cad.geometry import (Box, CadError, EdgeInfo, FaceInfo, Vec, _TAP_DRILL, edge_selector, pick_face,
@@ -34,10 +35,40 @@ from jarvis.cad.shapes import Arc, Axis, Circle, Ellipse, Line, Point, Prim, Spl
 log = logging.getLogger(__name__)
 
 PYWIN32_MISSING = "SolidWorks control needs the pywin32 package, sir: run setup again after installing it."
-NOT_RUNNING = "SolidWorks isn't running, sir. Open it with a part and I'll carry on."
+NOT_RUNNING = "SolidWorks isn't running, sir. Open it and I'll carry on."
 BUSY = "SolidWorks is busy, sir. Close any open dialog and ask again."
+AWAY = "SolidWorks can't be used while the PC is locked or its remote session is disconnected, sir."
+
+
+_realpath = os.path.realpath  # patched in tests: the Store-Python redirect can't be made under the test temp folder
+
+
+def real_path(path: str) -> str:
+    """The path SolidWorks (or any program outside this Python) sees for `path`. The Microsoft Store Python redirects
+    %LOCALAPPDATA%: Jarvis writes %LOCALAPPDATA%\\Jarvis\\cad_parts\\Boat\\Boat.step, the file really lives under
+    %LOCALAPPDATA%\\Packages\\PythonSoftwareFoundation...\\LocalCache\\Local\\Jarvis, and SolidWorks given the plain path
+    finds nothing (live 2026-12-20: "LoadFile4 ...Boat.step: 0.0 s, nothing"). realpath gives the real path only for
+    something inside the data folder that exists, so a file not made yet (a save) is resolved from the nearest folder
+    above it that exists, its own name kept. A path that doesn't resolve elsewhere is returned exactly as given."""
+    if not path:
+        return path
+    head, rest = os.path.abspath(path), []
+    while not os.path.exists(head):
+        parent = os.path.dirname(head)
+        if parent == head:
+            return path
+        rest.append(os.path.basename(head))
+        head = parent
+    real = _realpath(head)
+    if os.path.normcase(os.path.normpath(real)) == os.path.normcase(head):
+        return path
+    return os.path.join(real, *reversed(rest))
 UNREACHABLE = "I couldn't reach SolidWorks, sir."
-NO_DOCUMENT = "Nothing is open in SolidWorks, sir."
+NO_DOCUMENT = "SolidWorks is open with no document, sir."
+
+
+class NoDocument(CadError):
+    """SolidWorks is running with no document open (a build starts a new part itself)."""
 
 # SolidWorks' document types (swDocumentTypes_e): 1 part, 2 assembly, 3 drawing.
 _KINDS = {1: "part", 2: "assembly", 3: "drawing"}
@@ -132,6 +163,41 @@ def _hresult(e: BaseException) -> int | None:
     return h if isinstance(h, int) else None
 
 
+def _input_desktop() -> str | None:
+    """The name of the desktop that takes input now: "Default" while the user's desktop is up, "Winlogon" at the
+    lock screen, None when there is none (a disconnected session). API: user32 OpenInputDesktop(0, FALSE,
+    DESKTOP_READOBJECTS 1), GetUserObjectInformationW(UOI_NAME 2), CloseDesktop."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenInputDesktop.restype = wintypes.HANDLE
+    user32.OpenInputDesktop.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    user32.GetUserObjectInformationW.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                                 ctypes.POINTER(wintypes.DWORD))
+    user32.CloseDesktop.argtypes = (wintypes.HANDLE,)
+    desk = user32.OpenInputDesktop(0, False, 1)
+    if not desk:
+        return None
+    try:
+        name = ctypes.create_unicode_buffer(256)
+        need = wintypes.DWORD()
+        if not user32.GetUserObjectInformationW(desk, 2, name, ctypes.sizeof(name), ctypes.byref(need)):
+            return None
+        return name.value
+    finally:
+        user32.CloseDesktop(desk)
+
+
+def desktop_live() -> bool:
+    """Whether the user's desktop is up (not locked, not a disconnected remote session): SolidWorks can only show
+    a part then. Live 2026-12-17: with the session disconnected an import never returned, and the next SolidWorks
+    call crashed it. True when it can't tell (not Windows)."""
+    try:
+        return _input_desktop() == "Default"
+    except Exception:  # noqa: BLE001 - no user32: don't block
+        return True
+
+
 def connect() -> "SwApp":
     """Attach to the running SolidWorks. pywin32 is imported here, lazily, so Jarvis starts without it."""
     try:
@@ -196,7 +262,7 @@ class SwApp:
         """The open document. API: ISldWorks.ActiveDoc (a ModelDoc2, or Nothing when nothing is open)."""
         doc = _val(self._app.ActiveDoc)
         if doc is None:
-            raise CadError(NO_DOCUMENT)
+            raise NoDocument(NO_DOCUMENT)
         return SwPart(doc, self._app)
 
     def new_part(self) -> "SwPart":
@@ -261,12 +327,91 @@ class SwApp:
         assembly)."""
         # Already open (Jarvis built it this session)? Found by its full path: OpenDoc6 refuses a file whose title
         # is open (error 65536), and activating by title alone could pick another folder's file of that name.
+        path = real_path(path)
         doc = self._app.GetOpenDocumentByName(path)
         if doc is None:
             doc = self._app.OpenDoc6(path, 1, 1, "", _byref_long(), _byref_long())
         if doc is None:
             raise CadError(f"SolidWorks wouldn't open {path}, sir.")
         doc = self.activate(str(_val(doc.GetTitle))) or doc
+        return SwPart(doc, self._app)
+
+    def save_if_dirty(self, title: str, path: str) -> str:
+        """Save an open document that has unsaved changes as `path` (it takes that name): "saved", "clean" (nothing
+        to save) or "gone" (not open any more). API: ISldWorks.GetOpenDocumentByName(title) -> ModelDoc2;
+        IModelDoc2.GetSaveFlag (True: unsaved changes); IModelDocExtension.SaveAs3(path, 0, swSaveAsOptions_Silent 1,
+        Nothing, Nothing, ByRef Errors, ByRef Warnings). Live 2026-12-17 (SolidWorks 2026): a part imported from STEP,
+        unsaved and with no path, isn't found by GetOpenDocumentByName under any name, so the open documents
+        (GetDocuments, GetTitle) are searched for the title too."""
+        doc = self._app.GetOpenDocumentByName(title)
+        if doc is None:
+            doc = next((d for d in (_val(self._app.GetDocuments) or ())
+                        if str(_val(d.GetTitle)).lower() == title.lower()), None)
+        if doc is None:
+            return "gone"
+        if not _val(doc.GetSaveFlag):
+            return "clean"
+        if not doc.Extension.SaveAs3(real_path(path), 0, 1, _nothing(), _nothing(), _byref_long(), _byref_long()):
+            raise CadError(f"SolidWorks couldn't save {title}, sir.")
+        return "saved"
+
+    def document(self, title: str) -> "SwPart | None":
+        """The open document called `title`, or None when it isn't open. Never activates a document or starts
+        anything. API: ISldWorks.GetOpenDocumentByName(title) -> ModelDoc2; else the open documents (GetDocuments,
+        GetTitle) searched by title as save_if_dirty does (a title may be shown without its extension)."""
+        doc = self._app.GetOpenDocumentByName(title)
+        if doc is None:
+            want = {title.lower(), title.rsplit(".", 1)[0].lower()}
+            doc = next((d for d in (_val(self._app.GetDocuments) or ())
+                        if str(_val(d.GetTitle)).lower() in want), None)
+        return None if doc is None else SwPart(doc, self._app)
+
+    def unsaved_titles(self) -> list[str]:
+        """The titles of the open documents with unsaved changes. API: ISldWorks.GetDocuments -> ModelDoc2 array;
+        IModelDoc2.GetSaveFlag, GetTitle."""
+        docs = _val(self._app.GetDocuments) or ()
+        return [str(_val(d.GetTitle)) for d in docs if _val(d.GetSaveFlag)]
+
+    def ready(self) -> bool:
+        """Whether SolidWorks has finished starting up (add-ins loaded). API: ISldWorks.StartupProcessCompleted;
+        a SolidWorks without it counts as ready. Live 2026-12-17: an import into a SolidWorks just started never
+        returned, and the next import crashed it."""
+        try:
+            return bool(_val(self._app.StartupProcessCompleted))
+        except AttributeError:
+            return True
+
+    def open_titles(self) -> list[str]:
+        """The titles of every open document. API: ISldWorks.GetDocuments -> ModelDoc2 array; IModelDoc2.GetTitle."""
+        return [str(_val(d.GetTitle)) for d in (_val(self._app.GetDocuments) or ())]
+
+    def open_import(self, path: str) -> "SwPart":
+        """Open a STEP file as a new part, shown whole from the isometric view. API: ISldWorks.LoadFile4(FileName,
+        ArgString "", ImportData Nothing, ByRef Errors) -> ModelDoc2, the call for files that aren't SolidWorks'
+        own; OpenDoc6(FileName, swDocPART 1, swOpenDocOptions_Silent 1, "", ByRef Errors, ByRef Warnings) if it
+        gives nothing. Checked live 2026-12-17 (SolidWorks 2026): LoadFile4 imported a CadQuery STEP silently, no
+        dialog, in about 5 s, as one body titled '<name>.SLDPRT'; GetPartBox is loose on curved parts."""
+        path = real_path(path)
+        doc = None
+        t = time.monotonic()
+        try:
+            doc = self._app.LoadFile4(path, "", _nothing(), _byref_long())
+            log.info("LoadFile4 %s: %.1f s, %s", path, time.monotonic() - t, "a document" if doc is not None else "nothing")
+        except Exception:  # noqa: BLE001 - pywintypes.com_error: try the other way
+            log.warning("LoadFile4 refused %s; trying OpenDoc6", path, exc_info=True)
+        if doc is None:
+            doc = self._app.OpenDoc6(path, 1, 1, "", _byref_long(), _byref_long())
+        if doc is None:
+            raise CadError(f"SolidWorks wouldn't open {os.path.basename(path)}, sir.")
+        try:
+            t = time.monotonic()
+            doc.ShowNamedView2("*Isometric", 7)
+            log.info("ShowNamedView2: %.1f s", time.monotonic() - t)
+            t = time.monotonic()
+            doc.ViewZoomtofit2()
+            log.info("ViewZoomtofit2: %.1f s", time.monotonic() - t)
+        except Exception:  # noqa: BLE001 - it is open; the view is a nicety
+            log.debug("couldn't turn the imported part to the isometric view", exc_info=True)
         return SwPart(doc, self._app)
 
 
@@ -1430,7 +1575,7 @@ class SwPart:
     def save_as(self, path: str) -> None:
         """Save the document under `path` (it takes that name). API: IModelDocExtension.SaveAs3 with
         swSaveAsOptions_Silent (1) only."""
-        ok = self._doc.Extension.SaveAs3(path, 0, 1, _nothing(), _nothing(), _byref_long(), _byref_long())
+        ok = self._doc.Extension.SaveAs3(real_path(path), 0, 1, _nothing(), _nothing(), _byref_long(), _byref_long())
         if not ok:
             raise CadError("SolidWorks wouldn't save the part there, sir.")
 
@@ -1446,7 +1591,7 @@ class SwPart:
         AdvancedSaveAsOptions = Nothing, ByRef Errors, ByRef Warnings), Options = swSaveAsOptions_Silent (1) +
         swSaveAsOptions_Copy (2) so the open document keeps its own name. Checked live: STEP and STL, and the
         open part kept its name."""
-        ok = self._doc.Extension.SaveAs3(path, 0, 1 | 2, _nothing(), _nothing(), _byref_long(), _byref_long())
+        ok = self._doc.Extension.SaveAs3(real_path(path), 0, 1 | 2, _nothing(), _nothing(), _byref_long(), _byref_long())
         if not ok:
             raise CadError("SolidWorks wouldn't save that file, sir.")
 
@@ -1487,6 +1632,7 @@ class SwAssembly(SwPart):
         once they're saved. So a part that isn't open is opened silently (OpenDoc6), the assembly brought back to
         the front (ActivateDoc3), the part added, and the part's own window closed (CloseDoc): the assembly keeps
         it loaded. A part already open is left as it is."""
+        path = real_path(path)
         opened = None
         if self._app is not None and self._app.GetOpenDocumentByName(path) is None:
             doc = self._app.OpenDoc6(path, 1, 1, "", _byref_long(), _byref_long())

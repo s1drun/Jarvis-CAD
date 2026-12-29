@@ -436,3 +436,48 @@ def test_auto_memory_setting(tmp_path):
     p = tmp_path / "config.toml"
     save_settings(p, {"auto_memory": False})
     assert load_config(p).auto_memory is False
+
+
+def test_cad_python_defaults_to_the_cadquery_venv_and_loads_from_the_file(tmp_path):
+    assert Config().cad_python == r"C:\Jarvis-CAD\.venv\Scripts\python.exe"
+    p = tmp_path / "config.toml"
+    p.write_text("cad_python = 'D:\\cq\\python.exe'\n", encoding="utf-8")
+    assert load_config(p).cad_python == r"D:\cq\python.exe"
+
+
+@pytest.mark.parametrize("value", [5, "", "   "])
+def test_cad_python_must_be_a_path(value):
+    with pytest.raises(ValueError, match="cad_python"):
+        Config(cad_python=value)
+
+
+def test_simulation_defaults_and_limits(tmp_path):
+    c = Config()
+    assert (c.freecad_cmd, c.sim_max_minutes, c.sim_run_minutes, c.sim_max_nodes) == ("", 30.0, 15.0, 400_000)
+    assert Config(sim_max_nodes=1_000_000).sim_max_nodes == 1_000_000
+    for bad in ({"sim_max_minutes": 0}, {"sim_max_minutes": 241}, {"sim_run_minutes": 0},
+                {"sim_run_minutes": 121}, {"freecad_cmd": 5}, {"sim_max_nodes": 9_999},
+                {"sim_max_nodes": 10_000_001}, {"sim_max_nodes": 400_000.5}, {"sim_max_nodes": True}):
+        with pytest.raises(ValueError):
+            Config(**bad)
+
+
+def test_unrestricted_setting(tmp_path):
+    assert (Config().unrestricted, Config().llama_lora, Config().llama_lora_scale) == (False, "", 1.1)
+    assert validate_settings(Config(), {"unrestricted": True}).unrestricted is True
+    with pytest.raises(ValueError):
+        validate_settings(Config(), {"unrestricted": "yes"})
+    for key in ("llama_lora", "llama_lora_scale"):
+        with pytest.raises(ValueError):
+            validate_settings(Config(), {key: "x"})  # set in the file only
+    p = tmp_path / "config.toml"
+    save_settings(p, {"unrestricted": True})
+    assert load_config(p).unrestricted is True
+
+
+@pytest.mark.parametrize("bad", [{"unrestricted": 1}, {"llama_lora": 5}, {"llama_lora_scale": 0},
+                                 {"llama_lora_scale": 2.5}, {"llama_lora_scale": True}, {"llama_lora_scale": "1"},
+                                 {"llama_args": "-m q.gguf --lora x.gguf", "llama_lora": "y.gguf"}])
+def test_bad_unrestricted_values(bad):
+    with pytest.raises(ValueError):
+        Config(**bad)

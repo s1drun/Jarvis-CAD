@@ -1,6 +1,10 @@
 """The chat store: one folder per chat, the chat that is open, and the marks that say how far each background job
 (the record fold, the memory pass, the summary) has got. Nothing here ever deletes an exchange: folds and passes
-only mark how many leading exchanges they have dealt with."""
+only mark how many leading exchanges they have dealt with.
+
+A private chat is the one exception to "a folder per chat": it has no folder and no file. What it holds (its
+exchanges, its summary, its marks) lives in this object only, and is dropped when the chat is left, after
+PRIVATE_IDLE_S without activity, and with the process. Nothing of it is ever written, so nothing is left to find."""
 from __future__ import annotations
 
 import json
@@ -17,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jarvis.projects import _append_line, _read_json, _read_lines, _write_atomic
+from jarvis.sentences import PAGE_MARK
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +34,8 @@ CHAT_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")  # what new_id() makes: the onl
 MARKS = ("memory_done_upto", "summary_done_upto", "record_done_upto")
 RECENT = 50
 ALL = object()  # listing(project=ALL): general chats and every project's sub-chats
+PRIVATE_IDLE_S = 600  # a private chat with no question, answer or typing for this long is erased
+PRIVATE_GONE = "That private chat has ended, sir, so nothing was sent."
 
 _origin = threading.local()
 
@@ -57,6 +64,22 @@ class ChatInfo:
     updated: float
     archived: bool
     saved: bool
+    private: bool = False  # kept in memory only (never saved, never listed): see _Private
+
+
+class _Private:
+    """The private chat: everything it holds. Only ever in memory."""
+
+    def __init__(self, chat_id: str, now: float, ticks: float):
+        self.id = chat_id
+        self.created = now
+        self.updated = now  # the time of day of its last activity (what `meta` gives)
+        # The last question, answer or typing, on the idle clock (one that a changed PC clock does not move):
+        # PRIVATE_IDLE_S after it the chat is erased.
+        self.active = ticks
+        self.exchanges: list[dict] = []
+        self.summary = ""
+        self.marks = {m: 0 for m in MARKS}
 
 
 def new_id(now: float) -> str:
@@ -100,9 +123,14 @@ def _real_chats_root(data_dir: Path) -> Path:
 
 
 class Chats:
-    def __init__(self, data_dir: Path, clock: Callable[[], float] = time.time, projects=None):
+    def __init__(self, data_dir: Path, clock: Callable[[], float] = time.time, projects=None,
+                 idle_clock: Callable[[], float] | None = None):
+        """`idle_clock`: what a private chat's ten minutes are counted on. Default: a clock that setting the PC's
+        clock does not move (with a `clock` of the caller's own, that one)."""
         self._dir = Path(data_dir)
         self._clock = clock
+        self._idle_clock = idle_clock or (time.monotonic if clock is time.time else clock)
+        self._ended_private: list[str] = []  # ids (only ids) of private chats that have ended, the newest last
         self._projects = projects
         self.root = _real_chats_root(self._dir)
         self.version = 0
@@ -117,6 +145,10 @@ class Chats:
         self._cur_created = 0.0
         self._cur_saved = False
         self._opened_at = 0.0  # when the page or a turn last opened the open chat: its quiet time counts from here
+        self._private: _Private | None = None  # the open chat, when it is a private one
+        # Called (no arguments, after the lock is let go) when a private chat starts, ends or has activity: the
+        # page's count-down follows it.
+        self.on_private: Callable[[], None] | None = None
         self._new_current(None)
 
     # --- places --------------------------------------------------------
@@ -175,9 +207,12 @@ class Chats:
             found = self._locate(chat_id)
             return found[0] if found else None
 
-    def history_path(self, chat_id: str) -> Path:
-        """Where the chat's page log is (or will be, for a chat not saved yet)."""
+    def history_path(self, chat_id: str) -> Path | None:
+        """Where the chat's page log is (or will be, for a chat not saved yet). None for the private chat: it has
+        no page log, and whoever shows it keeps its lines in memory."""
         with self._lock:
+            if self._is_private(chat_id):
+                return None
             return self._folder_or_planned(chat_id) / "history.jsonl"
 
     def _planned(self) -> Path:
@@ -233,6 +268,10 @@ class Chats:
 
     def meta(self, chat_id: str) -> dict:
         with self._lock:
+            if self._is_private(chat_id):
+                p = self._private
+                return {"id": chat_id, "title": "", "created": p.created, "updated": p.updated, "project": None,
+                        "exchanges": len(p.exchanges), **p.marks}
             found = self._locate(chat_id)
             if found is None:
                 if chat_id == self._cur_id:
@@ -246,6 +285,9 @@ class Chats:
         _write_atomic(folder / "chat.json", json.dumps(keep, ensure_ascii=False).encode("utf-8"))
 
     def _info(self, chat_id: str) -> ChatInfo:
+        if self._is_private(chat_id):
+            p = self._private
+            return ChatInfo(chat_id, None, "", p.created, p.updated, False, False, True)
         found = self._locate(chat_id)
         if found is None:
             return ChatInfo(chat_id, self._cur_project if chat_id == self._cur_id else None, "",
@@ -258,11 +300,118 @@ class Chats:
         if self._projects is None:
             project = None
         now = self._clock()
+        self._drop_private()  # whatever opens a chat leaves the private one
         self._cur_id = new_id(now)
         self._cur_project = project
         self._cur_created = now
         self._cur_saved = False
         self._opened_at = 0.0
+
+    # --- the private chat -------------------------------------------------
+    def _is_private(self, chat_id: str) -> bool:
+        return self._private is not None and chat_id == self._private.id
+
+    def _drop_private(self) -> None:
+        """The private chat is left (lock held): it is gone with all it held."""
+        if self._private is not None:
+            self._dirty.discard(self._private.id)
+            self._ended_private = (self._ended_private + [self._private.id])[-200:]
+            self._private = None
+
+    def _touch_private(self) -> None:
+        """Activity in the private chat (lock held): its ten minutes start again."""
+        self._private.updated = self._clock()
+        self._private.active = self._idle_clock()
+
+    def private_gone(self, chat_id: str | None) -> bool:
+        """`chat_id` was a private chat that has ended: nothing that comes in for it now may be shown or kept."""
+        with self._lock:
+            return chat_id is not None and chat_id in self._ended_private
+
+    def private_id(self) -> str | None:
+        """The open private chat's id, or None. Takes no lock (one attribute read), like `private_open`."""
+        p = self._private
+        return p.id if p is not None else None
+
+    def _told_private(self) -> None:
+        hook = self.on_private
+        if hook is None:
+            return
+        try:
+            hook()
+        except Exception:  # noqa: BLE001 - the page's count-down must never break a chat
+            log.exception("on_private failed")
+
+    @staticmethod
+    def asked_in_private() -> str | None:
+        """The private chat that the question this thread last handed to `before_user` was taken for (None: an
+        ordinary chat). The voice loop binds its turn to it, as the page binds a typed question."""
+        return getattr(_origin, "private", None)
+
+    @staticmethod
+    def asked_in() -> str | None:
+        """The ordinary chat that the question this thread last handed to `before_user` was taken into (None: a
+        private one, or only the new-chat phrase). Its turn is bound to it, whatever chat is open by then."""
+        return getattr(_origin, "asked", None)
+
+    def private_open(self) -> bool:
+        """A private chat is the open chat. Takes no lock: the log's scrub asks this for every line, from any
+        thread, also from one that holds another store's lock while this store's lock waits for that one."""
+        return self._private is not None
+
+    def start_private(self) -> ChatInfo:
+        """Open a new, empty private chat (a general one: no project). With one open already, that one stays."""
+        with self._lock:
+            if self._private is not None:
+                return self._info(self._cur_id)
+            old = self._info(self._cur_id)
+            self._new_current(None)
+            self._private = _Private(self._cur_id, self._clock(), self._idle_clock())
+            new = self._info(self._cur_id)
+        self._notify(old, new, False)
+        self._drop_if_empty(old.id)
+        self._told_private()
+        return new
+
+    def private_left(self) -> float | None:
+        """Seconds until the private chat is erased if nothing more happens in it; None with none open."""
+        with self._lock:
+            if self._private is None:
+                return None
+            return max(0.0, PRIVATE_IDLE_S - (self._idle_clock() - self._private.active))
+
+    def touch_private(self, chat_id: str) -> bool:
+        """Activity in the private chat `chat_id` (typing on the page): its time starts again. False when that is
+        not the open private chat (it has ended)."""
+        with self._lock:
+            if not self._is_private(chat_id):
+                return False
+            self._touch_private()
+        self._told_private()
+        return True
+
+    def expire_private(self) -> bool:
+        """Erase the private chat if its time is up (checked here, under the lock: a question that came in a
+        moment ago has started the time again) and open a new ordinary chat. True if it was erased."""
+        with self._lock:
+            if self._private is None or self._idle_clock() - self._private.active < PRIVATE_IDLE_S:
+                return False
+            old = self._info(self._cur_id)
+            self._new_current(None)
+            new = self._info(self._cur_id)
+        self._notify(old, new, False)
+        return True
+
+    def end_private(self) -> bool:
+        """Erase the open private chat now and open a new ordinary chat. False with none open."""
+        with self._lock:
+            if self._private is None:
+                return False
+            old = self._info(self._cur_id)
+            self._new_current(None)
+            new = self._info(self._cur_id)
+        self._notify(old, new, False)
+        return True
 
     def current(self) -> ChatInfo:
         with self._lock:
@@ -281,10 +430,14 @@ class Chats:
                 cb(old, new, by_turn)
             except Exception:  # noqa: BLE001 - a listener must never break a switch
                 log.exception("a chat listener failed")
+        if old is not None and old.private and not new.private:
+            self._told_private()  # after the listeners: the page has the new chat before it hears "no longer private"
 
     def _switch_locked(self, by_turn: bool) -> tuple[ChatInfo, bool]:
+        """The chat being left and whether the switch is the answering turn's own. Out of a private chat it never
+        is: nothing said there goes along into the chat that opens."""
         old = self._info(self._cur_id)
-        return old, bool(by_turn) and not made_by_page()
+        return old, bool(by_turn) and not made_by_page() and not old.private
 
     def start_new(self, project: str | None, *, by_turn: bool = False) -> ChatInfo:
         with self._lock:
@@ -306,6 +459,7 @@ class Chats:
             old, by_turn = self._switch_locked(by_turn)
             if found[2]:
                 found = self._unarchive(found, chat_id)
+            self._drop_private()  # the private chat is left
             self._cur_id, self._cur_project = chat_id, found[1]
             self._cur_saved = True
             self._opened_at = self._clock()
@@ -415,13 +569,26 @@ class Chats:
         self._write_meta(folder, meta)
         self._cur_saved = True
 
-    def before_user(self, text: str) -> bool:
+    def before_user(self, text: str, private: str | None = None) -> bool:
         """Called with what the user said or typed, before it is answered. True: it was only the new-chat phrase
         (a new chat is open, nothing is logged). Otherwise the open chat is the one to log into: a new one after
-        3 hours of quiet, and a chat not saved yet is saved now."""
+        3 hours of quiet, and a chat not saved yet is saved now.
+
+        In a private chat nothing is saved: the question only starts its ten minutes again. `private`: the private
+        chat the question was written for (the page says so); LookupError(PRIVATE_GONE) if that is no longer the
+        open chat, so what was meant for it is never saved in the chat that opened instead."""
         pending = None
+        touched = False
         with self._lock:
-            if is_new_chat_phrase(text):
+            if private is not None and not self._is_private(private):
+                raise LookupError(PRIVATE_GONE)
+            _origin.private = _origin.asked = None
+            if self._private is not None and not is_new_chat_phrase(text):
+                self._touch_private()
+                _origin.private = self._private.id
+                touched = True
+                result = False
+            elif is_new_chat_phrase(text):
                 old = self._info(self._cur_id)
                 self._new_current(self._cur_project)
                 pending = (old, self._info(self._cur_id), False)
@@ -443,10 +610,13 @@ class Chats:
                         self._write_meta(found[0], meta)
                     except OSError:
                         log.exception("could not update chat.json of %s", self._cur_id)
+                _origin.asked = self._cur_id
                 result = False
         if pending:
             self._notify(*pending)
             self._drop_if_empty(pending[0].id)
+        if touched:
+            self._told_private()
         return result
 
     # --- exchanges and marks -------------------------------------------
@@ -456,6 +626,8 @@ class Chats:
 
     def exchanges(self, chat_id: str) -> list[dict]:
         with self._lock:
+            if self._is_private(chat_id):
+                return [dict(e) for e in self._private.exchanges]
             found = self._locate(chat_id)
             if found is None:
                 return []
@@ -486,6 +658,9 @@ class Chats:
         return project.casefold() in leaving or not self._projects.folder(project).is_dir()
 
     def add_exchange(self, chat_id: str, user: str, jarvis: str) -> int:
+        if self._add_private(chat_id, user, jarvis):
+            self._told_private()
+            return len(self.exchanges(chat_id))
         with self._lock:
             found = self._locate(chat_id)
             if found is None or self._gone(found[1]):
@@ -509,6 +684,9 @@ class Chats:
         if field not in MARKS:
             raise ValueError(field)
         with self._lock:
+            if self._is_private(chat_id):
+                self._private.marks[field] = max(self._private.marks[field], int(upto))
+                return
             found = self._locate(chat_id)
             if found is None:
                 return
@@ -517,8 +695,21 @@ class Chats:
                 meta[field] = int(upto)
                 self._write_meta(found[0], meta)
 
+    def _add_private(self, chat_id: str, user: str, jarvis: str) -> bool:
+        """Keep an exchange of the private chat `chat_id`, in memory; False if that is not the open private chat."""
+        with self._lock:
+            if not self._is_private(chat_id):
+                return False
+            self._private.exchanges.append({"id": uuid.uuid4().hex[:8], "user": user, "jarvis": jarvis,
+                                            "time": self._clock()})
+            self._touch_private()
+            self._dirty.add(chat_id)  # for a local chat's summary only (see chat_passes): never the memory pass
+            return True
+
     def summary(self, chat_id: str) -> str:
         with self._lock:
+            if self._is_private(chat_id):
+                return self._private.summary
             found = self._locate(chat_id)
             if found is None:
                 return ""
@@ -529,6 +720,11 @@ class Chats:
 
     def apply_summary(self, chat_id: str, text: str, upto: int) -> None:
         with self._lock:
+            if self._is_private(chat_id):
+                self._private.summary = text
+                self._private.marks["summary_done_upto"] = max(self._private.marks["summary_done_upto"], int(upto))
+                self.version += 1
+                return
             found = self._locate(chat_id)
             if found is None:
                 return
@@ -703,7 +899,8 @@ class Chats:
             return None
         texts = [e["text"] for e in _read_lines(found / "history.jsonl") if isinstance(e.get("text"), str)]
         if not texts:
-            texts = [t for e in _read_lines(found / "exchanges.jsonl") for t in (e.get("user"), e.get("jarvis"))
+            texts = [t.replace(f"\n{PAGE_MARK}\n", "\n\n")  # a guide as kept for the model: never its mark
+                     for e in _read_lines(found / "exchanges.jsonl") for t in (e.get("user"), e.get("jarvis"))
                      if isinstance(t, str)]
         for text in texts:
             at = text.casefold().find(needle)

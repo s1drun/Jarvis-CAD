@@ -160,3 +160,10 @@ def test_settings_have_the_automatic_memory_switch():
     assert "Remember things automatically" in code and "auto_memory" in code
     assert 'role: "switch"' in code
     assert "auto_memory" in read("js/views/settings-draft.js")
+
+
+def test_settings_offer_unrestricted_answers_only_when_an_addon_is_set_up():
+    code = settings_js()
+    assert '["true", "Unrestricted"]' in code and "unrestricted_ready === true" in code
+    assert 'edit(draft, "unrestricted", draft.saved.unrestricted)' in code  # no unsaved choice left in a hidden row
+    assert "#view-settings .set-row[hidden] { display: none; }" in read("css/settings.css")  # the grid beats hidden

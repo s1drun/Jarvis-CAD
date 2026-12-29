@@ -21,7 +21,7 @@ class RecHub:
         self.calls.append(("user", text, source, "picture") if picture else ("user", text, source))
         return "u"
 
-    def reply(self, text, links, done, reply_id=None):
+    def reply(self, text, links, done, reply_id=None, question=None):
         self.calls.append(("reply", text, links, done))
         if done:
             self.done.set()
@@ -42,7 +42,7 @@ class Brain:
         self.ctx = MagicMock(config=self.config)
         self.reset = MagicMock()
 
-    def respond(self, text, stop=None, result=None, picture=None):
+    def respond(self, text, stop=None, result=None, picture=None, asked_in=None):
         self.asked = (text, picture)
         if self.exc:
             raise self.exc
@@ -935,3 +935,73 @@ def test_a_brain_given_at_the_start_shows_its_usage_too(tmp_path):
     brain = _usage_brain(tmp_path)
     svc, hub, *_ = make(tmp_path, brain=brain)
     assert svc.usage() == brain.usage.summary()
+
+
+# --- the unrestricted local model -----------------------------------------------------------------
+def engine(ready=True):
+    e = MagicMock()
+    e.installed.return_value = []
+    e.can_unrestrict.return_value = ready
+    return e
+
+
+def test_go_unrestricted_from_claude_turns_local_mode_on_too(tmp_path):
+    e = engine()
+    svc, hub, brain, *_ = make(tmp_path, ollama=e)
+    assert svc.switch_unrestricted(True) == "Unrestricted local mode, sir."
+    saved = load_config(tmp_path / "config.toml")
+    assert (saved.brain_mode, saved.unrestricted) == ("local", True)
+    assert brain.config.unrestricted is True and hub.events[-1]["unrestricted"] is True
+    names = [c[0] for c in e.method_calls if c[0] in ("set_unrestricted", "ensure")]
+    assert names == ["set_unrestricted", "ensure"]  # the choice is known before the model loads
+
+
+def test_back_to_normal_stays_local(tmp_path):
+    e = engine()
+    svc, *_ = make(tmp_path, ollama=e, config=Config(brain_mode="local", unrestricted=True))
+    assert svc.switch_unrestricted(False) == "Back to the normal local model, sir."
+    e.set_unrestricted.assert_called_once_with(False)
+    e.release.assert_not_called()
+    assert load_config(tmp_path / "config.toml").unrestricted is False
+
+
+def test_unrestricted_when_nothing_changes(tmp_path):
+    svc, *_ = make(tmp_path, ollama=engine(), config=Config(brain_mode="local", unrestricted=True))
+    assert svc.switch_unrestricted(True) == "Already unrestricted, sir."
+    svc, *_ = make(tmp_path, ollama=engine(), config=Config(brain_mode="local"))
+    assert svc.switch_unrestricted(False) == "Already on the normal model, sir."
+
+
+@pytest.mark.parametrize("e", [engine(ready=False), None])
+def test_unrestricted_without_an_addon_changes_nothing(tmp_path, e):
+    svc, *_ = make(tmp_path, ollama=e)
+    assert "isn't set up" in svc.switch_unrestricted(True)
+    with pytest.raises(ValueError, match="isn't set up"):
+        svc.update_settings({"unrestricted": True})
+    assert not (tmp_path / "config.toml").exists()
+    assert svc.settings()["unrestricted_ready"] is False
+
+
+def test_back_to_normal_reaches_the_engine_even_when_the_addon_is_gone(tmp_path):
+    e = engine(ready=False)
+    svc, *_ = make(tmp_path, ollama=e, config=Config(brain_mode="local", unrestricted=True))
+    svc.switch_unrestricted(False)
+    e.set_unrestricted.assert_called_once_with(False)
+
+
+def test_the_page_switches_it_and_go_local_says_it_is_on(tmp_path):
+    e = engine()
+    svc, *_ = make(tmp_path, ollama=e)
+    s = svc.update_settings({"unrestricted": True})
+    assert (s["unrestricted"], s["unrestricted_ready"], s["brain_mode"]) == (True, True, "api")
+    e.set_unrestricted.assert_called_once_with(True)
+    assert svc.switch_brain("local") == "Unrestricted local mode, sir."
+
+
+def test_attach_hands_over_the_switch_and_a_choice_saved_meanwhile(tmp_path):
+    svc, _, brain, spotify, *_ = make(tmp_path)
+    svc.config = Config(unrestricted=True)
+    brain.ollama = engine()
+    svc.attach(brain, spotify, built_with=Config())
+    assert brain.on_unrestricted == svc.switch_unrestricted
+    brain.ollama.set_unrestricted.assert_called_once_with(True)

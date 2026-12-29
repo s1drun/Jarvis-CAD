@@ -409,3 +409,29 @@ def test_demo_quiet_and_remembered(demo, tmp_path, monkeypatch):
     assert any(f["text"] == "The user likes oat milk" and f["source"] == "auto" for f in service.memories()["items"])
     notes = [e for e in _items(hub) if e.get("role") == "note"]
     assert notes and notes[-1]["text"] == "Remembered: The user likes oat milk"
+
+
+def test_demo_private_chat_is_never_written_and_ages_away(demo, tmp_path, monkeypatch):
+    client, service, hub, data = _client(demo, tmp_path, monkeypatch)
+    try:
+        assert client.get("/demo/private-age").status_code == 409  # none open
+        private = client.post("/api/chats/private", json={"on": True}, headers=LOCAL).json()["id"]
+        assert service.chats.current().private
+        r = client.post("/api/ask", json={"text": "zebra-umbrella-41", "private": private}, headers=LOCAL)
+        assert r.status_code == 202
+        deadline = time.monotonic() + 10
+        while len(service.chats.exchanges(private)) < 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert [e["text"] for e in _items(hub)][0] == "zebra-umbrella-41"  # on the page
+        for path in data.rglob("*"):
+            if path.is_file():
+                assert b"zebra-umbrella-41" not in path.read_bytes(), path  # and in no file
+        assert client.get("/demo/private-age?seconds=600").status_code == 200
+        deadline = time.monotonic() + 10
+        while service.chats.current().private and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not service.chats.current().private and _items(hub) == []
+        gone = client.post("/api/ask", json={"text": "more", "private": private}, headers=LOCAL)
+        assert gone.status_code == 409
+    finally:
+        service.stop_polling()  # the watch ends with the demo
