@@ -905,7 +905,7 @@ def test_the_draft_tool_description_names_exactly_what_is_checked():
 
 def test_the_readme_says_exactly_what_a_draft_check_is():
     from pathlib import Path
-    readme = (Path(__file__).parents[2] / "README.md").read_text("utf-8")
+    readme = (Path(__file__).parents[2] / "docs" / "manual.md").read_text("utf-8")
     assert "or hides what it runs (`exec`" not in readme
     line = next(x for x in readme.splitlines() if x.startswith("1. Ask, spoken or typed"))
     for word in sorted(files.HIDDEN_CALLS | files.HIDDEN_IMPORTS):
@@ -916,7 +916,7 @@ def test_the_readme_says_exactly_what_a_draft_check_is():
 def test_the_readme_tells_the_truth_about_test_runs_tabs_and_deleted_items():
     """OWN-1, OWN-5 and OWN-8: the README sentences the final review found untrue or missing."""
     from pathlib import Path
-    readme = (Path(__file__).parents[2] / "README.md").read_text("utf-8")
+    readme = (Path(__file__).parents[2] / "docs" / "manual.md").read_text("utf-8")
     assert "a `ValueError`'s message is passed on as it is" in readme  # OWN-1, line 151
     assert "what it printed" in next(x for x in readme.splitlines() if x.startswith("5. **Test it:**"))
     assert "They don't work in a browser tab on the PC either" not in readme  # OWN-5

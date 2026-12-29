@@ -229,12 +229,12 @@ def test_worktrees_are_ignored_by_git():
     assert "config.toml" in lines  # config.toml is personal (city, paths): it is not kept in git
 
 
-# Config fields that are deliberately not a row in the README settings table (none today).
+# Config fields that are deliberately not a row in the manual's settings table (none today).
 NOT_IN_README_TABLE: dict[str, str] = {}
 
 
 def _readme_table_keys() -> set[str]:
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "manual.md").read_text(encoding="utf-8")
     section = text[text.index("## Settings: `config.toml`"):]
     return set(re.findall(r"^\| `([a-z_0-9]+)` \|", section, re.MULTILINE))
 
@@ -243,7 +243,7 @@ def _readme_table_keys() -> set[str]:
 def test_every_config_field_has_a_row_in_the_readme_table(name):
     if name in NOT_IN_README_TABLE:
         pytest.skip(NOT_IN_README_TABLE[name])
-    assert name in _readme_table_keys(), f"the README settings table has no row for `{name}`"
+    assert name in _readme_table_keys(), f"the manual's settings table has no row for `{name}`"
 
 
 def test_every_row_in_the_readme_table_is_a_real_setting():

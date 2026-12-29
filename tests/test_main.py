@@ -282,7 +282,7 @@ def test_setup_signs_in_to_google_when_configured(tmp_path, monkeypatch):
 def test_setup_explains_google_when_not_configured(tmp_path, monkeypatch):
     sign_in, text = _setup_with(tmp_path, monkeypatch, google=False)
     sign_in.assert_not_called()
-    assert "GOOGLE_CLIENT_ID" in text and "README" in text
+    assert "GOOGLE_CLIENT_ID" in text and "docs/manual.md" in text
 
 
 def test_setup_survives_a_failed_google_sign_in(tmp_path, monkeypatch):

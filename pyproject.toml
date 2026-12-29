@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "jarvis"
 dynamic = ["version"]
-description = "Hey Jarvis: a local voice assistant powered by Claude"
+description = "A free CAD assistant for students: describe a part, and an AI model on your own PC builds it"
 requires-python = ">=3.12"
 dependencies = [
   "anthropic",

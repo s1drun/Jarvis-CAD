@@ -60,7 +60,7 @@ SPOTIFY_HELP = ("Spotify isn't set up: create an app at https://developer.spotif
                 "http://127.0.0.1:8888/callback, then put SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in .env")
 NOT_ANSWERING = ("Jarvis is already running but isn't answering. Quit it from its tray icon, or end pythonw.exe in "
                  "Task Manager, then start Jarvis again.")
-GOOGLE_HELP = ("Google Calendar isn't set up: follow 'Google Calendar' in README.md, put GOOGLE_CLIENT_ID and "
+GOOGLE_HELP = ("Google Calendar isn't set up: follow 'Google Calendar' in docs/manual.md, put GOOGLE_CLIENT_ID and "
                "GOOGLE_CLIENT_SECRET in .env, then run setup again.")
 
 
