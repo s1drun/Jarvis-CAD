@@ -86,12 +86,12 @@ Then add these at the end:
 ```toml
 local_engine = "llama"
 llama_server = 'C:\llama\llama-server.exe'
-llama_args = '''-m C:\models\Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf --load-mode none -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 64 --min-p 0.0 --parallel 1 -c 131072 --chat-template-kwargs '{"reasoning_effort":"medium"}' '''
+llama_args = '''-m C:\models\Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf --load-mode none -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --temp 1.0 --top-p 0.95 --top-k 64 --min-p 0.0 --parallel 1 -c 131072 --cache-ram 1024 --chat-template-kwargs '{"reasoning_effort":"medium"}' '''
 cad_python = 'C:\cad-venv\Scripts\python.exe'
 game_mode = false
 ```
 
-`game_mode = false` matters: without it, Jarvis switches to Claude, a paid online AI, while a game is running. `--load-mode none` matters too: without it, the model also filled about 14 GB of ordinary RAM on our PC, and strength tests couldn't run beside it. With it, the model used about 2 GB.
+`game_mode = false` matters: without it, Jarvis switches to Claude, a paid online AI, while a game is running. Two settings save a lot of ordinary RAM. Without `--load-mode none`, the model also filled about 14 GB of it on our PC, and strength tests couldn't run beside it. Without `--cache-ram 1024`, the model started small but grew to 7.6 GB as we used it. With both, it stayed under 3 GB in a test of about two and a half hours ([the measurements](bench/baseline/results-32gb.md)). We haven't measured whether going back and forth between long chats gets slower with the small cache.
 
 ## Make your first part
 
